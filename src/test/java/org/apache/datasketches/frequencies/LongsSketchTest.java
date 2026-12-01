@@ -860,7 +860,9 @@ public class LongsSketchTest {
     assertEquals(sketch.getFrequentItems(ErrorType.NO_FALSE_POSITIVES).length, 0);
     // Upper bound 2 is above threshold 1 but not above threshold 2.
     assertEquals(sketch.getFrequentItems(2, ErrorType.NO_FALSE_NEGATIVES).length, 0);
-    assertEquals(sketch.getFrequentItems(1, ErrorType.NO_FALSE_NEGATIVES).length, 1);
+    final Row[] rows = sketch.getFrequentItems(1, ErrorType.NO_FALSE_NEGATIVES);
+    assertEquals(rows.length, 1);
+    assertEquals(rows[0].getItem(), 8L);
   }
 
 }

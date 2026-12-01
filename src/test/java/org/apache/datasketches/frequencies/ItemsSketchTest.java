@@ -98,6 +98,7 @@ public class ItemsSketchTest {
     FrequentItemsSketch.Row<String>[] items = sketch.getFrequentItems(ErrorType.NO_FALSE_POSITIVES);
     Assert.assertEquals(items.length, 4);
 
+    // Threshold is exclusive: b (count 3) is above 2, c (count 2) is not.
     items = sketch.getFrequentItems(2, ErrorType.NO_FALSE_POSITIVES);
     Assert.assertEquals(items.length, 1);
     Assert.assertEquals(items[0].getItem(), "b");
@@ -552,7 +553,9 @@ public class ItemsSketchTest {
     assertEquals(sketch.getFrequentItems(ErrorType.NO_FALSE_POSITIVES).length, 0);
     // Upper bound 2 is above threshold 1 but not above threshold 2.
     assertEquals(sketch.getFrequentItems(2, ErrorType.NO_FALSE_NEGATIVES).length, 0);
-    assertEquals(sketch.getFrequentItems(1, ErrorType.NO_FALSE_NEGATIVES).length, 1);
+    final Row<Long>[] rows = sketch.getFrequentItems(1, ErrorType.NO_FALSE_NEGATIVES);
+    assertEquals(rows.length, 1);
+    assertEquals((long) rows[0].getItem(), 8L);
   }
 
 }
