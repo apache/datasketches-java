@@ -847,4 +847,20 @@ public class LongsSketchTest {
     catch (final SketchesArgumentException e) { }
   }
 
+  @Test
+  public void checkThresholdIsExclusive() {
+    // Room for 6 items (0.75 * 8): the 7th distinct item purges all counts of 1, so the max error is 1.
+    final FrequentLongsSketch sketch = new FrequentLongsSketch(8);
+    for (long item = 1; item <= 8; item++) {
+      sketch.update(item);
+    }
+    assertEquals(sketch.getMaximumError(), 1);
+    assertEquals(sketch.getLowerBound(8L), 1);
+    // Lower bound 1 is not above max error 1, so NO_FALSE_POSITIVES drops item 8.
+    assertEquals(sketch.getFrequentItems(ErrorType.NO_FALSE_POSITIVES).length, 0);
+    // Upper bound 2 is above threshold 1 but not above threshold 2.
+    assertEquals(sketch.getFrequentItems(2, ErrorType.NO_FALSE_NEGATIVES).length, 0);
+    assertEquals(sketch.getFrequentItems(1, ErrorType.NO_FALSE_NEGATIVES).length, 1);
+  }
+
 }

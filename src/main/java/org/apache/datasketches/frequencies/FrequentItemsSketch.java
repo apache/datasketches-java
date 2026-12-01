@@ -730,7 +730,7 @@ public class FrequentItemsSketch<T> {
         final long est = getEstimate(iter.getKey());
         final long ub = getUpperBound(iter.getKey());
         final long lb = getLowerBound(iter.getKey());
-        if (ub >= threshold) {
+        if (ub > threshold) {
           final Row<T> row = new Row<>(iter.getKey(), est, ub, lb);
           rowList.add(row);
         }
@@ -740,7 +740,7 @@ public class FrequentItemsSketch<T> {
         final long est = getEstimate(iter.getKey());
         final long ub = getUpperBound(iter.getKey());
         final long lb = getLowerBound(iter.getKey());
-        if (lb >= threshold) {
+        if (lb > threshold) {
           final Row<T> row = new Row<>(iter.getKey(), est, ub, lb);
           rowList.add(row);
         }
