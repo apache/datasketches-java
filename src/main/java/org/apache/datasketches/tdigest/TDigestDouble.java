@@ -222,7 +222,7 @@ public final class TDigestDouble {
     if (value < firstMean) {
       if ((firstMean - minValue_) > 0) {
         if (value == minValue_) { return 0.5 / centroidsWeight_; }
-        return (1.0 + (((value - minValue_) / (firstMean - minValue_))
+        return (1.0 + (fraction(value, minValue_, firstMean)
             * ((centroidWeights_[0] / 2.0) - 1.0))) / centroidsWeight_;
       }
       return 0; // should never happen
@@ -233,7 +233,7 @@ public final class TDigestDouble {
     if (value > lastMean) {
       if ((maxValue_ - lastMean) > 0) {
         if (value == maxValue_) { return 1.0 - (0.5 / centroidsWeight_); }
-        return 1.0 - ((1.0 + (((maxValue_ - value) / (maxValue_ - lastMean))
+        return 1.0 - ((1.0 + (fraction(-value, -maxValue_, -lastMean)
             * ((centroidWeights_[numCentroids_ - 1] / 2.0) - 1.0))) / centroidsWeight_);
       }
       return 1; // should never happen
@@ -255,9 +255,16 @@ public final class TDigestDouble {
     while (i != upper) { weightDelta += centroidWeights_[i++]; }
     weightDelta -= centroidWeights_[lower] / 2.0;
     weightDelta += centroidWeights_[upper] / 2.0;
-    if ((centroidMeans_[upper] - centroidMeans_[lower]) > 0) {
-      return (weightBelow + ((weightDelta * (value - centroidMeans_[lower]))
-          / (centroidMeans_[upper] - centroidMeans_[lower]))) / centroidsWeight_;
+    final double lo = centroidMeans_[lower];
+    final double hi = centroidMeans_[upper];
+    if ((hi - lo) > 0) {
+      //multiply first, as before, unless that is not finite for values near the largest double
+      final double product = weightDelta * (value - lo);
+      final double range = hi - lo;
+      final double interpolated = (Double.isFinite(product) && Double.isFinite(range))
+          ? product / range
+          : weightDelta * fraction(value, lo, hi);
+      return (weightBelow + interpolated) / centroidsWeight_;
     }
     return (weightBelow + (weightDelta / 2.0)) / centroidsWeight_;
   }
@@ -822,6 +829,17 @@ public final class TDigestDouble {
       // differ by up to 1 ulp, which could change which centroids get combined in merge()
       return (4 * StrictMath.log(n / compression)) + 24;
     }
+  }
+
+  /*
+   * Returns where value lies between lo and hi, as a fraction from 0 to 1, given lo <= value <= hi and lo < hi.
+   * When lo and hi have opposite signs near the largest double, hi - lo is not finite; the halves of the
+   * values then give the same fraction.
+   */
+  private static double fraction(final double value, final double lo, final double hi) {
+    final double range = hi - lo;
+    if (Double.isFinite(range)) { return (value - lo) / range; }
+    return ((value / 2) - (lo / 2)) / ((hi / 2) - (lo / 2));
   }
 
   /*

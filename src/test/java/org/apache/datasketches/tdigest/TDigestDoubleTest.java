@@ -389,4 +389,29 @@ public class TDigestDoubleTest {
       previous = quantile;
     }
   }
+
+  @Test
+  public void ranksAndQuantilesNearDoubleLimits() {
+    //centroid means of opposite signs near the largest double: their difference is not finite
+    for (final double v : new double[] {Double.MAX_VALUE / 2, Double.MAX_VALUE}) {
+      final TDigestDouble td = new TDigestDouble((short) 100);
+      final TDigestDouble other = new TDigestDouble((short) 100);
+      for (int i = 0; i < 100_000; i++) {
+        td.update(((i % 2) == 0) ? v : -v);
+        other.update(((i % 3) == 0) ? v : -v);
+      }
+      td.merge(other);
+      final TDigestDouble copy = TDigestDouble.heapify(MemorySegment.ofArray(td.toByteArray()));
+      for (final TDigestDouble t : new TDigestDouble[] {td, copy}) {
+        for (int j = 0; j <= 20; j++) {
+          final double q = t.getQuantile(j / 20.0);
+          assertTrue(Double.isFinite(q), "quantile " + q);
+        }
+        for (final double x : new double[] {-v, -v / 3, -1, 0, 1, v / 3, v}) {
+          final double r = t.getRank(x);
+          assertTrue((r >= 0) && (r <= 1), "rank of " + x + ": " + r);
+        }
+      }
+    }
+  }
 }
