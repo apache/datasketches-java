@@ -168,4 +168,17 @@ public class FrequenciesImageCountsTest {
     tokens[5] = "1";
     checkStringRejected(String.join(",", tokens), "maximum error offset");
   }
+
+  @Test
+  public void checkNonNumericTokens() {
+    //6 preamble tokens, numActive, map length, then item and count pairs: every token is a number
+    final String[] valid = longs().serializeToString().split(",");
+    for (int i = 0; i < valid.length; i++) {
+      for (final String bad : new String[] {"x", "", "1.5", "99999999999999999999"}) {
+        final String[] tokens = valid.clone();
+        tokens[i] = bad;
+        checkStringRejected(String.join(",", tokens), "");
+      }
+    }
+  }
 }

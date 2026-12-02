@@ -319,6 +319,8 @@ public class FrequentLongsSketch {
    *
    * @param string a String representation of a sketch of this class.
    * @return a sketch instance of this class.
+   * @throws SketchesArgumentException if the String is not a valid representation of a sketch of this class,
+   * including when a token that should be a number is not one
    */
   public static FrequentLongsSketch getInstance(final String string) {
     Objects.requireNonNull(string, "string must not be null.");
@@ -327,15 +329,15 @@ public class FrequentLongsSketch {
       throw new SketchesArgumentException(
           "String not long enough: " + tokens.length);
     }
-    final int serVer  = Integer.parseInt(tokens[0]);
-    final int famID   = Integer.parseInt(tokens[1]);
-    final int lgMax   = Integer.parseInt(tokens[2]);
-    final int flags   = Integer.parseInt(tokens[3]);
-    final long streamWt = Long.parseLong(tokens[4]);
-    final long offset       = Long.parseLong(tokens[5]); //error offset
+    final int serVer  = parseIntToken(tokens, 0);
+    final int famID   = parseIntToken(tokens, 1);
+    final int lgMax   = parseIntToken(tokens, 2);
+    final int flags   = parseIntToken(tokens, 3);
+    final long streamWt = parseLongToken(tokens, 4);
+    final long offset       = parseLongToken(tokens, 5); //error offset
     //should always get at least the next 2 from the map
-    final int numActive = Integer.parseInt(tokens[6]);
-    final int lgCur = Integer.numberOfTrailingZeros(Integer.parseInt(tokens[7]));
+    final int numActive = parseIntToken(tokens, 6);
+    final int lgCur = Integer.numberOfTrailingZeros(parseIntToken(tokens, 7));
 
     //checks
     if (serVer != SER_VER) {
@@ -374,7 +376,7 @@ public class FrequentLongsSketch {
 
     long sum = 0;
     for (int i = 0; i < numActive; i++) { //tokens after the map length alternate item, count
-      sum = checkCount(Long.parseLong(tokens[STR_PREAMBLE_TOKENS + 3 + (2 * i)]), sum, streamWt);
+      sum = checkCount(parseLongToken(tokens, STR_PREAMBLE_TOKENS + 3 + (2 * i)), sum, streamWt);
     }
     checkOffset(offset, streamWt);
 
@@ -862,6 +864,22 @@ public class FrequentLongsSketch {
     return rowList.toArray(new Row[rowList.size()]);
   }
 
+  private static int parseIntToken(final String[] tokens, final int index) {
+    try {
+      return Integer.parseInt(tokens[index]);
+    } catch (final NumberFormatException e) {
+      throw new SketchesArgumentException("Possible Corruption: token " + index + " is not an int: " + tokens[index]);
+    }
+  }
+
+  private static long parseLongToken(final String[] tokens, final int index) {
+    try {
+      return Long.parseLong(tokens[index]);
+    } catch (final NumberFormatException e) {
+      throw new SketchesArgumentException("Possible Corruption: token " + index + " is not a long: " + tokens[index]);
+    }
+  }
+
   /**
    * Deserializes an array of String tokens into a hash map object of this class.
    *
@@ -870,13 +888,13 @@ public class FrequentLongsSketch {
    */
   static ReversePurgeLongHashMap deserializeFromStringArray(final String[] tokens) {
     final int ignore = STR_PREAMBLE_TOKENS;
-    final int numActive = Integer.parseInt(tokens[ignore]);
-    final int length = Integer.parseInt(tokens[ignore + 1]);
+    final int numActive = parseIntToken(tokens, ignore);
+    final int length = parseIntToken(tokens, ignore + 1);
     final ReversePurgeLongHashMap hashMap = new ReversePurgeLongHashMap(length);
     int j = 2 + ignore;
     for (int i = 0; i < numActive; i++) {
-      final long key = Long.parseLong(tokens[j++]);
-      final long value = Long.parseLong(tokens[j++]);
+      final long key = parseLongToken(tokens, j++);
+      final long value = parseLongToken(tokens, j++);
       hashMap.adjustOrPutValue(key, value);
     }
     return hashMap;
