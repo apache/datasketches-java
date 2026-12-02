@@ -512,7 +512,7 @@ public final class TDigestDouble {
       checkSerializedSize(seg, 32);
       final double min = seg.get(JAVA_DOUBLE_UNALIGNED_BIG_ENDIAN, offset); offset += Double.BYTES;
       final double max = seg.get(JAVA_DOUBLE_UNALIGNED_BIG_ENDIAN, offset); offset += Double.BYTES;
-      final short k = (short) seg.get(JAVA_DOUBLE_UNALIGNED_BIG_ENDIAN, offset); offset += Double.BYTES;
+      final short k = readCompatibilityK(seg.get(JAVA_DOUBLE_UNALIGNED_BIG_ENDIAN, offset)); offset += Double.BYTES;
       final int numCentroids = seg.get(JAVA_INT_UNALIGNED_BIG_ENDIAN, offset); offset += Integer.BYTES;
       checkDeserializedCounts(k, numCentroids, 0);
       checkSerializedSize(seg, offset + (16L * numCentroids));
@@ -532,7 +532,7 @@ public final class TDigestDouble {
     checkSerializedSize(seg, 30);
     final double min = seg.get(JAVA_DOUBLE_UNALIGNED_BIG_ENDIAN, offset); offset += Double.BYTES;
     final double max = seg.get(JAVA_DOUBLE_UNALIGNED_BIG_ENDIAN, offset);offset += Double.BYTES;
-    final short k = (short) seg.get(JAVA_FLOAT_UNALIGNED_BIG_ENDIAN, offset); offset += Float.BYTES;
+    final short k = readCompatibilityK(seg.get(JAVA_FLOAT_UNALIGNED_BIG_ENDIAN, offset)); offset += Float.BYTES;
     // reference implementation stores capacities of the array of centroids and the buffer as shorts
     // they can be derived from k in the constructor
     seg.get(JAVA_INT_UNALIGNED_BIG_ENDIAN, offset); offset += Integer.BYTES;
@@ -564,6 +564,14 @@ public final class TDigestDouble {
     if (weight < 1) {
       throw new SketchesArgumentException("Deserialized centroid weight must be positive, actual: " + weight);
     }
+  }
+
+  private static short readCompatibilityK(final double k) {
+    // Validate before narrowing: a cast to short wraps, so an out-of-range k could become a valid one.
+    if (!(k >= 10) || (k > Short.MAX_VALUE)) {
+      throw new SketchesArgumentException("Deserialized k must be in [10, " + Short.MAX_VALUE + "], actual: " + k);
+    }
+    return (short) k;
   }
 
   private static long readCompatibilityWeight(final double weight) {
