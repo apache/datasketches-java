@@ -217,4 +217,217 @@ public class HllCorruptImageTest {
       checkAllPaths(bytes);
     }
   }
+
+  //Coupons, sets and HLL_4 aux entries
+
+  private static final int FLAGS_BYTE = 5;
+  private static final int EMPTY_FLAG_MASK = 4;
+  private static final int LIST_ARR_START = 8;
+  private static final int HLL_ARR_START = 40;
+
+  //Checks that every read path rejects the image with a message that contains the given text. An updatable
+  //image is also given to writableWrap in a segment large enough to hold the sketch at any size.
+  private static void checkCorrupt(final byte[] bytes, final String msg) {
+    final java.util.List<Function<MemorySegment, Object>> paths =
+        java.util.List.of(HllSketch::heapify, HllSketch::wrap, HllUnion::heapify);
+    for (final Function<MemorySegment, Object> path : paths) {
+      final SketchesArgumentException e = expectThrows(SketchesArgumentException.class,
+          () -> path.apply(MemorySegment.ofArray(bytes)));
+      assertTrue(e.getMessage().contains(msg), e.getMessage());
+    }
+    if ((bytes[FLAGS_BYTE] & 8) == 0) { //updatable
+      final byte[] full = new byte[HllSketch.getMaxUpdatableSerializationBytes(bytes[LG_K_BYTE],
+          TgtHllType.fromOrdinal((bytes[7] >>> 2) & 3))];
+      System.arraycopy(bytes, 0, full, 0, bytes.length);
+      final SketchesArgumentException e = expectThrows(SketchesArgumentException.class,
+          () -> HllSketch.writableWrap(MemorySegment.ofArray(full)));
+      assertTrue(e.getMessage().contains(msg), e.getMessage());
+    }
+  }
+
+  private static byte[] image(final HllSketch sk, final boolean compact) {
+    return compact ? sk.toCompactByteArray() : sk.toUpdatableByteArray();
+  }
+
+  //Returns the byte offsets of the non-empty ints of a coupon table or aux table.
+  private static int[] nonEmpty(final byte[] bytes, final int start, final int end) {
+    return java.util.stream.IntStream.iterate(start, i -> i < end, i -> i + 4)
+        .filter(i -> ByteArrayUtil.getIntLE(bytes, i) != 0).toArray();
+  }
+
+  @Test
+  public void checkCouponsEmptyFlag() {
+    for (final int n : new int[] {3, 200}) { //list and set
+      for (final boolean compact : new boolean[] {true, false}) {
+        final byte[] bytes = image(sketch(TgtHllType.HLL_8, n), compact);
+        bytes[FLAGS_BYTE] |= EMPTY_FLAG_MASK;
+        checkCorrupt(bytes, "empty flag");
+      }
+    }
+  }
+
+  @Test
+  public void checkCouponWithNoValue() {
+    for (final int n : new int[] {3, 200}) {
+      for (final boolean compact : new boolean[] {true, false}) {
+        final byte[] bytes = image(sketch(TgtHllType.HLL_8, n), compact);
+        final int start = (n == 3) ? LIST_ARR_START : SET_ARR_START;
+        final int off = nonEmpty(bytes, start, bytes.length)[0];
+        ByteArrayUtil.putIntLE(bytes, off, ByteArrayUtil.getIntLE(bytes, off) & HllUtil.KEY_MASK_26);
+        checkCorrupt(bytes, "no value");
+      }
+    }
+  }
+
+  @Test
+  public void checkDuplicateCoupon() {
+    for (final int n : new int[] {3, 200}) {
+      for (final boolean compact : new boolean[] {true, false}) {
+        final byte[] bytes = image(sketch(TgtHllType.HLL_8, n), compact);
+        final int start = (n == 3) ? LIST_ARR_START : SET_ARR_START;
+        final int[] offs = nonEmpty(bytes, start, bytes.length);
+        ByteArrayUtil.putIntLE(bytes, offs[1], ByteArrayUtil.getIntLE(bytes, offs[0]));
+        checkCorrupt(bytes, "duplicate");
+      }
+    }
+  }
+
+  @Test
+  public void checkMisplacedSetCoupon() {
+    //move a coupon to an empty slot of the table, where a lookup does not find it
+    final byte[] bytes = setImage(false);
+    final int off = nonEmpty(bytes, SET_ARR_START, bytes.length)[0];
+    int empty = SET_ARR_START;
+    while (ByteArrayUtil.getIntLE(bytes, empty) != 0) { empty += 4; }
+    ByteArrayUtil.putIntLE(bytes, empty, ByteArrayUtil.getIntLE(bytes, off));
+    ByteArrayUtil.putIntLE(bytes, off, 0);
+    checkCorrupt(bytes, "misplaced");
+  }
+
+  //An HLL_4 sketch of lgK 12 with two registers whose values do not fit in 4 bits
+  private static final int AUX_SLOT_A = 5;
+  private static final int AUX_SLOT_B = 6;
+  private static final int AUX_START = HLL_ARR_START + (1 << 11);
+
+  private static HllSketch hll4WithAux() {
+    final HllSketch sk = sketch(TgtHllType.HLL_4, 20_000);
+    sk.couponUpdate(HllUtil.pair(AUX_SLOT_A, 40));
+    sk.couponUpdate(HllUtil.pair(AUX_SLOT_B, 41));
+    return sk;
+  }
+
+  private static void setNibble(final byte[] bytes, final int slot, final int value) {
+    final int i = HLL_ARR_START + (slot >>> 1);
+    bytes[i] = (byte) (((slot & 1) == 0) ? ((bytes[i] & 0xF0) | value) : ((bytes[i] & 0x0F) | (value << 4)));
+  }
+
+  private static int auxEntryOffset(final byte[] bytes, final int slot) {
+    for (final int off : nonEmpty(bytes, AUX_START, bytes.length)) {
+      if (HllUtil.getPairLow26(ByteArrayUtil.getIntLE(bytes, off)) == slot) { return off; }
+    }
+    throw new AssertionError("no aux entry for slot " + slot);
+  }
+
+  @Test
+  public void checkValidHll4ImagesWithAux() {
+    final HllSketch heap = hll4WithAux();
+    final MemorySegment wseg = MemorySegment.ofArray(
+        new byte[HllSketch.getMaxUpdatableSerializationBytes(12, TgtHllType.HLL_4)]);
+    final HllSketch direct = new HllSketch(12, TgtHllType.HLL_4, wseg);
+    for (int i = 0; i < 20_000; i++) { direct.update(i); }
+    direct.couponUpdate(HllUtil.pair(AUX_SLOT_A, 40));
+    direct.couponUpdate(HllUtil.pair(AUX_SLOT_B, 41));
+    for (final HllSketch sk : new HllSketch[] {heap, direct}) {
+      for (final boolean compact : new boolean[] {true, false}) {
+        final byte[] bytes = image(sk, compact);
+        assertTrue(ByteArrayUtil.getIntLE(bytes, AUX_COUNT_INT) >= 2);
+        assertEquals(HllSketch.heapify(bytes).getEstimate(), sk.getEstimate());
+        assertEquals(HllSketch.wrap(MemorySegment.ofArray(bytes)).getEstimate(), sk.getEstimate());
+      }
+    }
+    //small lgK and many updates raise curMin and move registers in and out of the aux map
+    for (int lgK = 4; lgK <= 10; lgK++) {
+      final HllSketch sk = new HllSketch(lgK, TgtHllType.HLL_4);
+      for (int i = 0; i < 1_000_000; i++) {
+        sk.update(i);
+        if ((i % 99_999) == 0) {
+          for (final boolean compact : new boolean[] {true, false}) {
+            assertEquals(HllSketch.heapify(image(sk, compact)).getEstimate(), sk.getEstimate());
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  public void checkHll4TokenWithoutAuxEntry() {
+    for (final boolean compact : new boolean[] {true, false}) {
+      final byte[] bytes = image(hll4WithAux(), compact);
+      setNibble(bytes, 10, HllUtil.AUX_TOKEN);
+      checkCorrupt(bytes, "registers refer to the aux map");
+    }
+  }
+
+  @Test
+  public void checkHll4AuxEntryWithoutToken() {
+    for (final boolean compact : new boolean[] {true, false}) {
+      final byte[] bytes = image(hll4WithAux(), compact);
+      setNibble(bytes, AUX_SLOT_A, 0);
+      checkCorrupt(bytes, "registers refer to the aux map");
+    }
+  }
+
+  @Test
+  public void checkHll4AuxCount() {
+    for (final boolean compact : new boolean[] {true, false}) {
+      final byte[] bytes = image(hll4WithAux(), compact);
+      ByteArrayUtil.putIntLE(bytes, AUX_COUNT_INT, ByteArrayUtil.getIntLE(bytes, AUX_COUNT_INT) - 1);
+      checkCorrupt(bytes, "registers refer to the aux map");
+    }
+  }
+
+  @Test
+  public void checkHll4AuxValueTooSmall() {
+    //the value of a register that holds the token is at least curMin + 15
+    for (final boolean compact : new boolean[] {true, false}) {
+      final byte[] bytes = image(hll4WithAux(), compact);
+      final int off = auxEntryOffset(bytes, AUX_SLOT_A);
+      ByteArrayUtil.putIntLE(bytes, off, HllUtil.pair(AUX_SLOT_A, 14));
+      checkCorrupt(bytes, "does not match the registers");
+    }
+  }
+
+  @Test
+  public void checkHll4AuxEntryOtherSlot() {
+    //the entry of slot A moved to slot 10, whose register does not hold the token
+    for (final boolean compact : new boolean[] {true, false}) {
+      final byte[] bytes = image(hll4WithAux(), compact);
+      final int off = auxEntryOffset(bytes, AUX_SLOT_A);
+      ByteArrayUtil.putIntLE(bytes, off, HllUtil.pair(10, 40));
+      checkCorrupt(bytes, "does not match the registers");
+    }
+  }
+
+  @Test
+  public void checkHll4DuplicateAuxEntry() {
+    //two entries for slot A and none for slot B: the counts agree
+    for (final boolean compact : new boolean[] {true, false}) {
+      final byte[] bytes = image(hll4WithAux(), compact);
+      final int offB = auxEntryOffset(bytes, AUX_SLOT_B);
+      ByteArrayUtil.putIntLE(bytes, offB, ByteArrayUtil.getIntLE(bytes, auxEntryOffset(bytes, AUX_SLOT_A)));
+      checkCorrupt(bytes, "duplicate");
+    }
+  }
+
+  @Test
+  public void checkHll4MisplacedAuxEntry() {
+    //move an entry of the updatable aux table to an empty position, where a lookup does not find it
+    final byte[] bytes = image(hll4WithAux(), false);
+    final int off = auxEntryOffset(bytes, AUX_SLOT_A);
+    int empty = AUX_START;
+    while (ByteArrayUtil.getIntLE(bytes, empty) != 0) { empty += 4; }
+    ByteArrayUtil.putIntLE(bytes, empty, ByteArrayUtil.getIntLE(bytes, off));
+    ByteArrayUtil.putIntLE(bytes, off, 0);
+    checkCorrupt(bytes, "misplaced");
+  }
 }

@@ -19,15 +19,21 @@
 
 package org.apache.datasketches.hll;
 
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+import static java.lang.foreign.ValueLayout.JAVA_INT_UNALIGNED;
 import static org.apache.datasketches.common.Util.checkBounds;
 import static org.apache.datasketches.hll.PreambleUtil.HASH_SET_INT_ARR_START;
 import static org.apache.datasketches.hll.PreambleUtil.HASH_SET_PREINTS;
+import static org.apache.datasketches.hll.PreambleUtil.HLL_BYTE_ARR_START;
 import static org.apache.datasketches.hll.PreambleUtil.HLL_PREINTS;
+import static org.apache.datasketches.hll.PreambleUtil.LIST_INT_ARR_START;
 import static org.apache.datasketches.hll.PreambleUtil.LIST_PREINTS;
 import static org.apache.datasketches.hll.PreambleUtil.computeLgArr;
 import static org.apache.datasketches.hll.PreambleUtil.extractAuxCount;
 import static org.apache.datasketches.hll.PreambleUtil.extractCompactFlag;
+import static org.apache.datasketches.hll.PreambleUtil.extractCurMin;
 import static org.apache.datasketches.hll.PreambleUtil.extractCurMode;
+import static org.apache.datasketches.hll.PreambleUtil.extractEmptyFlag;
 import static org.apache.datasketches.hll.PreambleUtil.extractFamilyId;
 import static org.apache.datasketches.hll.PreambleUtil.extractHashSetCount;
 import static org.apache.datasketches.hll.PreambleUtil.extractInt;
@@ -36,8 +42,10 @@ import static org.apache.datasketches.hll.PreambleUtil.extractLgK;
 import static org.apache.datasketches.hll.PreambleUtil.extractListCount;
 import static org.apache.datasketches.hll.PreambleUtil.extractPreInts;
 import static org.apache.datasketches.hll.PreambleUtil.extractSerVer;
+import static org.apache.datasketches.hll.PreambleUtil.extractTgtHllType;
 
 import java.lang.foreign.MemorySegment;
+import java.util.Arrays;
 
 import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.SketchesArgumentException;
@@ -109,8 +117,9 @@ final class HllUtil {
   /**
    * Checks the preamble of an image.
    * @param seg the image
-   * @param checkSetLimits true for an image from outside. False only for the sketch's own segment
-   * while it is being promoted, when a coupon list or set is one coupon past its limit.
+   * @param checkSetLimits true for an image from outside, which also checks its coupons and HLL_4 aux entries.
+   * False only for the sketch's own segment while it is being promoted, when a coupon list or set is one
+   * coupon past its limit.
    * @return the current mode of the image
    */
   static CurMode checkPreamble(final MemorySegment seg, final boolean checkSetLimits) {
@@ -141,7 +150,8 @@ final class HllUtil {
    * are never larger than K, and a coupon list never holds more than its initial capacity.
    * @param seg the image
    * @param curMode the current mode of the image
-   * @param checkSetLimits if true, also check a coupon hash set image with checkSet()
+   * @param checkSetLimits if true, also check the coupons of a list or set image and the aux entries of an
+   * HLL_4 image
    */
   private static void checkSizes(final MemorySegment seg, final CurMode curMode,
       final boolean checkSetLimits) {
@@ -152,18 +162,59 @@ final class HllUtil {
       if (count > (1 << LG_INIT_LIST_SIZE)) {
         throw new SketchesArgumentException("Possible Corruption: list count " + count);
       }
+      if (checkSetLimits) {
+        checkEmptyCount(seg, count);
+        checkList(seg, count);
+      }
     } else if (curMode == CurMode.SET) {
       final int count = extractHashSetCount(seg);
       final int lgArr = extractLgArr(seg);
       if ((count < 0) || (count > (1 << lgK)) || (lgArr > lgK)) {
         throw new SketchesArgumentException("Possible Corruption: set count " + count + ", lgArr " + lgArr);
       }
-      if (checkSetLimits) { checkSet(seg, lgK, count, lgArr); }
+      if (checkSetLimits) {
+        checkEmptyCount(seg, count);
+        checkSet(seg, lgK, count, lgArr);
+      }
     } else { //HLL
       final int auxCount = extractAuxCount(seg);
       final int lgArr = extractLgArr(seg);
       if ((auxCount < 0) || (auxCount > (1 << lgK)) || ((auxCount > 0) && (lgArr > lgK))) {
         throw new SketchesArgumentException("Possible Corruption: aux count " + auxCount + ", lgArr " + lgArr);
+      }
+      if (checkSetLimits && (extractTgtHllType(seg) == TgtHllType.HLL_4)) { checkHll4Aux(seg, lgK, auxCount); }
+    }
+  }
+
+  //A list or set image marked empty holds no coupons.
+  private static void checkEmptyCount(final MemorySegment seg, final int count) {
+    if (extractEmptyFlag(seg) && (count != 0)) {
+      throw new SketchesArgumentException("Possible Corruption: empty flag set with count " + count);
+    }
+  }
+
+  //A coupon holds a slot number and a value, and a sketch only stores coupons with a value of at least 1.
+  //An empty slot of a table is 0, which also has no value.
+  private static void checkCoupon(final int coupon) {
+    if (getPairValue(coupon) == 0) {
+      throw new SketchesArgumentException("Possible Corruption: coupon with no value: " + coupon);
+    }
+  }
+
+  /**
+   * Checks the coupons of a list image: each has a value and appears once.
+   * @param seg the image
+   * @param count the coupon count of the image, already checked to be at most 2^LG_INIT_LIST_SIZE
+   */
+  private static void checkList(final MemorySegment seg, final int count) {
+    checkBounds(0, LIST_INT_ARR_START + ((long) count << 2), seg.byteSize());
+    for (int i = 0; i < count; i++) {
+      final int coupon = extractInt(seg, LIST_INT_ARR_START + (i << 2));
+      checkCoupon(coupon);
+      for (int j = 0; j < i; j++) {
+        if (extractInt(seg, LIST_INT_ARR_START + (j << 2)) == coupon) {
+          throw new SketchesArgumentException("Possible Corruption: duplicate coupon " + coupon);
+        }
       }
     }
   }
@@ -189,6 +240,11 @@ final class HllUtil {
         throw new SketchesArgumentException("Possible Corruption: set count " + count + " for lgK " + lgK);
       }
       checkBounds(0, HASH_SET_INT_ARR_START + ((long) count << 2), seg.byteSize());
+      final int[] coupons = new int[count];
+      MemorySegment.copy(seg, JAVA_INT_UNALIGNED, HASH_SET_INT_ARR_START,
+          coupons, 0, count);
+      for (final int coupon : coupons) { checkCoupon(coupon); }
+      checkDistinct(coupons, "coupon");
       return;
     }
     //updatable: early images may not have the lgArr field, then it is computed from the count
@@ -202,12 +258,134 @@ final class HllUtil {
     checkBounds(0, HASH_SET_INT_ARR_START + ((long) arrInts << 2), seg.byteSize());
     int nonEmpty = 0;
     for (int i = 0; i < arrInts; i++) {
-      if (extractInt(seg, HASH_SET_INT_ARR_START + (i << 2)) != EMPTY) { nonEmpty++; }
+      final int coupon = extractInt(seg, HASH_SET_INT_ARR_START + (i << 2));
+      if (coupon == EMPTY) { continue; }
+      nonEmpty++;
+      checkCoupon(coupon);
+      //each coupon must be where a lookup finds it, which also rules out duplicates
+      if (findCoupon(seg, effLgArr, coupon) != i) {
+        throw new SketchesArgumentException("Possible Corruption: misplaced or duplicate coupon " + coupon);
+      }
     }
     if (nonEmpty != count) {
       throw new SketchesArgumentException("Possible Corruption: set count " + count + ", non-empty slots "
           + nonEmpty);
     }
+  }
+
+  //Returns the index of the given coupon in the hash table of an updatable set image, as
+  //DirectCouponHashSet finds it, or -1 if the lookup reaches an empty slot first.
+  private static int findCoupon(final MemorySegment seg, final int lgArr, final int coupon) {
+    final int arrMask = (1 << lgArr) - 1;
+    int probe = coupon & arrMask;
+    final int loopIndex = probe;
+    do {
+      final int couponAtIndex = extractInt(seg, HASH_SET_INT_ARR_START + (probe << 2));
+      if (couponAtIndex == EMPTY) { return -1; }
+      if (couponAtIndex == coupon) { return probe; }
+      final int stride = ((coupon & KEY_MASK_26) >>> lgArr) | 1;
+      probe = (probe + stride) & arrMask;
+    } while (probe != loopIndex);
+    return -1;
+  }
+
+  //Sorts the given values and checks that no value appears twice.
+  private static void checkDistinct(final int[] values, final String what) {
+    Arrays.sort(values);
+    for (int i = 1; i < values.length; i++) {
+      if (values[i] == values[i - 1]) {
+        throw new SketchesArgumentException("Possible Corruption: duplicate " + what + " " + values[i]);
+      }
+    }
+  }
+
+  /**
+   * Checks that the aux entries of an HLL_4 image agree with its registers.
+   * A register whose value does not fit in 4 bits holds AUX_TOKEN, and the aux map holds its value, which is at
+   * least curMin + AUX_TOKEN. So each register that holds AUX_TOKEN has exactly one aux entry, and there are no
+   * other entries. In an updatable image each entry must also be where a lookup finds it.
+   * @param seg the image
+   * @param lgK the checked lgK of the image
+   * @param auxCount the aux count of the image, already checked to be in [0, K]
+   */
+  private static void checkHll4Aux(final MemorySegment seg, final int lgK, final int auxCount) {
+    final int configK = 1 << lgK;
+    final int auxStart = HLL_BYTE_ARR_START + (configK >>> 1);
+    checkBounds(0, auxStart, seg.byteSize());
+    int numTokens = 0;
+    for (int slot = 0; slot < configK; slot++) {
+      if (getNibble(seg, slot) == AUX_TOKEN) { numTokens++; }
+    }
+    if (numTokens != auxCount) {
+      throw new SketchesArgumentException("Possible Corruption: aux count " + auxCount + ", but "
+          + numTokens + " registers refer to the aux map");
+    }
+    if (auxCount == 0) { return; }
+    final int minValue = extractCurMin(seg) + AUX_TOKEN;
+    final int[] slots = new int[auxCount];
+    if (extractCompactFlag(seg)) {
+      checkBounds(0, auxStart + ((long) auxCount << 2), seg.byteSize());
+      for (int i = 0; i < auxCount; i++) {
+        slots[i] = checkAuxEntry(seg, extractInt(seg, auxStart + (i << 2)), configK, minValue);
+      }
+    } else {
+      final int lgArr = extractLgArr(seg);
+      final int arrInts = 1 << lgArr;
+      checkBounds(0, auxStart + ((long) arrInts << 2), seg.byteSize());
+      int n = 0;
+      for (int i = 0; i < arrInts; i++) {
+        final int pair = extractInt(seg, auxStart + (i << 2));
+        if (pair == EMPTY) { continue; }
+        if (n == auxCount) {
+          throw new SketchesArgumentException("Possible Corruption: more aux entries than the aux count "
+              + auxCount);
+        }
+        final int slot = checkAuxEntry(seg, pair, configK, minValue);
+        if (findAuxSlot(seg, auxStart, lgArr, slot) != i) {
+          throw new SketchesArgumentException("Possible Corruption: misplaced or duplicate aux entry "
+              + pairString(pair));
+        }
+        slots[n++] = slot;
+      }
+      if (n != auxCount) {
+        throw new SketchesArgumentException("Possible Corruption: aux count " + auxCount + ", but " + n
+            + " aux entries");
+      }
+    }
+    checkDistinct(slots, "aux entry for slot");
+  }
+
+  //Checks one aux entry and returns its slot number.
+  private static int checkAuxEntry(final MemorySegment seg, final int pair, final int configK,
+      final int minValue) {
+    final int slot = getPairLow26(pair);
+    if ((slot >= configK) || (getNibble(seg, slot) != AUX_TOKEN) || (getPairValue(pair) < minValue)) {
+      throw new SketchesArgumentException("Possible Corruption: aux entry " + pairString(pair)
+          + " does not match the registers");
+    }
+    return slot;
+  }
+
+  //Returns the 4-bit register of the given slot of an HLL_4 image.
+  private static int getNibble(final MemorySegment seg, final int slot) {
+    final int theByte = seg.get(JAVA_BYTE, HLL_BYTE_ARR_START + (slot >>> 1));
+    return ((slot & 1) == 0 ? theByte : theByte >>> 4) & loNibbleMask;
+  }
+
+  //Returns the index of the entry for the given slot in the aux table of an updatable HLL_4 image, as
+  //DirectAuxHashMap finds it, or -1 if the lookup reaches an empty entry first.
+  private static int findAuxSlot(final MemorySegment seg, final long auxStart, final int lgArr, final int slot) {
+    final int arrMask = (1 << lgArr) - 1;
+    int probe = slot & arrMask;
+    final int loopIndex = probe;
+    do {
+      final int pair = extractInt(seg, auxStart + (probe << 2));
+      if (pair == EMPTY) { return -1; }
+      if (getPairLow26(pair) == slot) { return probe; }
+      final int stride = (slot >>> lgArr) | 1;
+      probe = (probe + stride) & arrMask;
+    } while (probe != loopIndex);
+    return -1;
   }
 
   //Exceptions
