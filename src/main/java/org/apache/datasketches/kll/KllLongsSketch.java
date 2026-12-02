@@ -119,10 +119,12 @@ public abstract class KllLongsSketch extends KllSketch implements QuantilesLongs
   //Factory to create an heap instance from a MemorySegment image
 
   /**
-   * Factory heapify takes a compact sketch image in MemorySegment and instantiates an on-heap sketch.
+   * Factory heapify takes a sketch image in MemorySegment, in either the compact or the updatable form,
+   * and instantiates an on-heap sketch.
    * The resulting sketch will not retain any link to the source MemorySegment.
-   * @param srcSeg a compact MemorySegment image of a sketch serialized by this sketch.
+   * @param srcSeg a compact or updatable MemorySegment image of a sketch serialized by this sketch.
    * @return a heap-based sketch based on the given MemorySegment.
+   * @throws SketchesArgumentException if the image is not a valid image of this sketch
    */
   public static KllLongsSketch heapify(final MemorySegment srcSeg) {
     Objects.requireNonNull(srcSeg, "Parameter 'srcSeg' must not be null");
