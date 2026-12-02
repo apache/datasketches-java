@@ -111,21 +111,21 @@ final class HeapBitArray extends BitArray {
   // queries a single bit in the array of longs
   @Override
   boolean getBit(final long index) {
-    return ((data_[(int) index >>> 6] & (1L << index)) != 0);
+    return ((data_[wordIndex(index)] & (1L << index)) != 0);
   }
 
   // sets a single bit in the array of longs without querying, meaning the method
   // cannot properly track the number of bits set, so set isDirty = true
   @Override
   void setBit(final long index) {
-    data_[(int) index >>> 6] |= 1L << index;
+    data_[wordIndex(index)] |= 1L << index;
     isDirty_ = true;
   }
 
   // returns existing value of bit in an array of longs
   @Override
   boolean getAndSetBit(final long index) {
-    final int offset = (int) index >>> 6;
+    final int offset = wordIndex(index);
     final long mask = 1L << index;
     if ((data_[offset] & mask) != 0) {
       return true; // already seen

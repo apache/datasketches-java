@@ -96,7 +96,7 @@ public class DirectBitArrayR extends BitArray {
   @Override
   boolean getBit(final long index) { //index into an array of bytes
     if (isEmpty()) { return false; }
-    return (wseg_.get(JAVA_BYTE, DATA_OFFSET + ((int) index >>> 3)) & (1 << (index & 0x7))) != 0;
+    return (wseg_.get(JAVA_BYTE, DATA_OFFSET + byteOffset(index)) & (1 << (index & 0x7))) != 0;
   }
 
   @Override
