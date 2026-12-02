@@ -25,6 +25,7 @@ import static org.apache.datasketches.common.QuickSelect.selectExcludingZeros;
 import static org.apache.datasketches.theta.PreambleUtil.COMPACT_FLAG_MASK;
 import static org.apache.datasketches.theta.PreambleUtil.ORDERED_FLAG_MASK;
 import static org.apache.datasketches.theta.PreambleUtil.UNION_THETA_LONG;
+import static org.apache.datasketches.theta.PreambleUtil.checkThetaLong;
 import static org.apache.datasketches.theta.PreambleUtil.clearEmpty;
 import static org.apache.datasketches.theta.PreambleUtil.extractFamilyID;
 import static org.apache.datasketches.theta.PreambleUtil.extractUnionThetaLong;
@@ -128,7 +129,7 @@ final class ThetaUnionImpl extends ThetaUnion {
     Family.UNION.checkFamilyID(extractFamilyID(srcSegRO));
     final UpdatableThetaSketch gadget = HeapQuickSelectSketch.heapifyInstance(srcSegRO, expectedSeed);
     final ThetaUnionImpl unionImpl = new ThetaUnionImpl(gadget, expectedSeed);
-    unionImpl.unionThetaLong_ = extractUnionThetaLong(srcSegRO);
+    unionImpl.unionThetaLong_ = checkThetaLong(extractUnionThetaLong(srcSegRO));
     unionImpl.unionEmpty_ = PreambleUtil.isEmptyFlag(srcSegRO);
     return unionImpl;
   }
@@ -147,7 +148,7 @@ final class ThetaUnionImpl extends ThetaUnion {
         ? DirectQuickSelectSketchR.fastReadOnlyWrap(srcSeg, expectedSeed)
         : DirectQuickSelectSketch.fastWritableWrap(srcSeg, null, expectedSeed);
     final ThetaUnionImpl unionImpl = new ThetaUnionImpl(gadget, expectedSeed);
-    unionImpl.unionThetaLong_ = extractUnionThetaLong(srcSeg);
+    unionImpl.unionThetaLong_ = checkThetaLong(extractUnionThetaLong(srcSeg));
     unionImpl.unionEmpty_ = PreambleUtil.isEmptyFlag(srcSeg);
     return unionImpl;
   }
@@ -166,7 +167,7 @@ final class ThetaUnionImpl extends ThetaUnion {
         ? DirectQuickSelectSketchR.readOnlyWrap(srcSeg, expectedSeed)
         : DirectQuickSelectSketch.writableWrap(srcSeg, null, expectedSeed);
     final ThetaUnionImpl unionImpl = new ThetaUnionImpl(gadget, expectedSeed);
-    unionImpl.unionThetaLong_ = extractUnionThetaLong(srcSeg);
+    unionImpl.unionThetaLong_ = checkThetaLong(extractUnionThetaLong(srcSeg));
     unionImpl.unionEmpty_ = PreambleUtil.isEmptyFlag(srcSeg);
     return unionImpl;
   }

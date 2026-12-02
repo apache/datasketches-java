@@ -541,6 +541,22 @@ final class PreambleUtil {
       throw new SketchesArgumentException("Possible corruption: curCount " + curCount
           + " needs " + reqBytes + " bytes, MemorySegment has " + seg.byteSize());
     }
+    if (preLongs > 2) { checkThetaLong(extractThetaLong(seg)); }
+  }
+
+  /**
+   * Checks a theta read from an image. Theta is greater than zero and at most one, so as a long it is
+   * in [1, Long.MAX_VALUE].
+   * @param thetaLong theta as a long
+   * @return the given thetaLong
+   * @throws SketchesArgumentException if thetaLong is zero or negative
+   */
+  static long checkThetaLong(final long thetaLong) {
+    if (thetaLong <= 0) {
+      throw new SketchesArgumentException("Possible corruption: theta must be greater than 0, thetaLong: "
+          + thetaLong);
+    }
+    return thetaLong;
   }
 
   /**
@@ -569,6 +585,7 @@ final class PreambleUtil {
     }
     final long packedBytes = ((numEntries * entryBits) + 7) >>> 3;
     Util.checkBounds(offsetBytes + numEntriesBytes, packedBytes, seg.byteSize());
+    if (preLongs > 1) { checkThetaLong(extractThetaLongV4(seg)); }
   }
 
   static short checkSegmentSeedHash(final MemorySegment seg, final long seed) {
