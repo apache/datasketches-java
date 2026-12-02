@@ -42,6 +42,9 @@ import static org.apache.datasketches.frequencies.PreambleUtil.insertPreLongs;
 import static org.apache.datasketches.frequencies.PreambleUtil.insertSerVer;
 import static org.apache.datasketches.frequencies.Util.LG_MIN_MAP_SIZE;
 import static org.apache.datasketches.frequencies.Util.SAMPLE_SIZE;
+import static org.apache.datasketches.frequencies.Util.checkCount;
+import static org.apache.datasketches.frequencies.Util.checkCounts;
+import static org.apache.datasketches.frequencies.Util.checkLgMaxMapSize;
 import static org.apache.datasketches.frequencies.Util.checkMapSizes;
 import static org.apache.datasketches.frequencies.Util.checkStreamWeight;
 
@@ -260,6 +263,7 @@ public class FrequentLongsSketch {
           "Possible Corruption: Empty flag does not match PreLongs: flags "
             + extractFlags(pre0) + ", preLongs " + preLongs);
     }
+    checkLgMaxMapSize(lgMaxMapSize);                    //Byte 3
     if (lgCurMapSize < LG_MIN_MAP_SIZE) {               //Byte 4
       throw new SketchesArgumentException(
           "Possible Corruption: LgCurMapSize must be at least " + LG_MIN_MAP_SIZE + ": "
@@ -293,6 +297,7 @@ public class FrequentLongsSketch {
     //Get countArray
     final long[] countArray = new long[activeItems];
     MemorySegment.copy(srcSeg, JAVA_LONG_UNALIGNED, preBytes, countArray, 0, activeItems);
+    checkCounts(countArray, preArr[2]);
 
     //Get itemArray
     final int itemsOffset = preBytes + (Long.BYTES * activeItems);
@@ -342,6 +347,7 @@ public class FrequentLongsSketch {
             + flags + ", stream weight " + streamWt);
     }
     if (streamWt != 0) { checkStreamWeight(streamWt); }
+    checkLgMaxMapSize(lgMax);
     final int numTokens = tokens.length;
     if ((2 * numActive) != (numTokens - STR_PREAMBLE_TOKENS - 2)) {
       throw new SketchesArgumentException(
@@ -362,6 +368,11 @@ public class FrequentLongsSketch {
     if ((numActive < 0) || (numActive > maxActive)) {
       throw new SketchesArgumentException(
           "Possible Corruption: numActive exceeds map capacity: " + numActive);
+    }
+
+    long sum = 0;
+    for (int i = 0; i < numActive; i++) { //tokens after the map length alternate item, count
+      sum = checkCount(Long.parseLong(tokens[STR_PREAMBLE_TOKENS + 3 + (2 * i)]), sum, streamWt);
     }
 
     final FrequentLongsSketch sketch = new FrequentLongsSketch(lgMax, lgCur);
