@@ -289,13 +289,13 @@ public final class TDigestDouble {
     if (weight > (centroidsWeight_ - 1.0)) { return maxValue_; }
     final double firstWeight = centroidWeights_[0];
     if ((firstWeight > 1) && (weight < (firstWeight / 2.0))) {
-      return minValue_ + (((weight - 1.0) / ((firstWeight / 2.0) - 1.0)) * (centroidMeans_[0] - minValue_));
+      return interpolate(minValue_, centroidMeans_[0], (weight - 1.0) / ((firstWeight / 2.0) - 1.0));
     }
     final double lastWeight = centroidWeights_[numCentroids_ - 1];
     if ((lastWeight > 1) && ((centroidsWeight_ - weight) <= (lastWeight / 2.0))) {
       if (lastWeight == 2) { return maxValue_; }
-      return maxValue_ - (((centroidsWeight_ - weight - 1.0) / ((lastWeight / 2.0) - 1.0))
-          * (maxValue_ - centroidMeans_[numCentroids_ - 1]));
+      return interpolate(maxValue_, centroidMeans_[numCentroids_ - 1],
+          (centroidsWeight_ - weight - 1.0) / ((lastWeight / 2.0) - 1.0));
     }
 
     // interpolate between extremes
@@ -829,6 +829,17 @@ public final class TDigestDouble {
       // differ by up to 1 ulp, which could change which centroids get combined in merge()
       return (4 * StrictMath.log(n / compression)) + 24;
     }
+  }
+
+  /*
+   * Returns the value the given fraction f of the way from a to b, with f in [0, 1].
+   * When a and b have opposite signs near the largest double, b - a is not finite; the convex combination of
+   * a and b, whose terms then have opposite signs, stays finite.
+   */
+  private static double interpolate(final double a, final double b, final double f) {
+    final double diff = b - a;
+    if (Double.isFinite(diff)) { return a + (f * diff); }
+    return (a * (1 - f)) + (b * f);
   }
 
   /*
