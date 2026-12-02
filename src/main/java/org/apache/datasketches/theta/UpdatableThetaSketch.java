@@ -30,6 +30,7 @@ import static org.apache.datasketches.theta.PreambleUtil.READ_ONLY_FLAG_MASK;
 import static org.apache.datasketches.theta.PreambleUtil.SER_VER;
 import static org.apache.datasketches.theta.PreambleUtil.checkSegPreambleCap;
 import static org.apache.datasketches.theta.PreambleUtil.checkSegmentSeedHash;
+import static org.apache.datasketches.theta.PreambleUtil.checkThetaLong;
 import static org.apache.datasketches.theta.PreambleUtil.extractCurCount;
 import static org.apache.datasketches.theta.PreambleUtil.extractFamilyID;
 import static org.apache.datasketches.theta.PreambleUtil.extractFlags;
@@ -582,7 +583,7 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
     }
     //check Theta, p
     final float p = extractP(srcSeg);                                   //bytes 12-15
-    final long thetaLong = extractThetaLong(srcSeg);                    //bytes 16-23
+    final long thetaLong = checkThetaLong(extractThetaLong(srcSeg));    //bytes 16-23
     final double theta = thetaLong / LONG_MAX_VALUE_AS_DOUBLE;
     //if (lgArrLongs <= lgNomLongs) the sketch is still resizing, thus theta cannot be < p.
     if (lgArrLongs <= lgNomLongs && theta < p ) {

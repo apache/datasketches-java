@@ -40,6 +40,7 @@ import static org.apache.datasketches.theta.PreambleUtil.SEED_HASH_SHORT;
 import static org.apache.datasketches.theta.PreambleUtil.SER_VER;
 import static org.apache.datasketches.theta.PreambleUtil.SER_VER_BYTE;
 import static org.apache.datasketches.theta.PreambleUtil.THETA_LONG;
+import static org.apache.datasketches.theta.PreambleUtil.checkThetaLong;
 import static org.apache.datasketches.theta.PreambleUtil.clearEmpty;
 import static org.apache.datasketches.theta.PreambleUtil.extractCurCount;
 import static org.apache.datasketches.theta.PreambleUtil.extractFamilyID;
@@ -634,6 +635,7 @@ final class ThetaIntersectionImpl extends ThetaIntersection {
       throw new SketchesArgumentException("Serialization Version must equal " + SER_VER);
     }
     Family.INTERSECTION.checkFamilyID(famID);
+    checkThetaLong(extractThetaLong(srcSeg));
     if (empty) {
       if (curCount != 0) {
         throw new SketchesArgumentException(
