@@ -45,6 +45,7 @@ import static org.apache.datasketches.frequencies.Util.LG_MIN_MAP_SIZE;
 import static org.apache.datasketches.frequencies.Util.SAMPLE_SIZE;
 import static org.apache.datasketches.frequencies.Util.checkCounts;
 import static org.apache.datasketches.frequencies.Util.checkLgMaxMapSize;
+import static org.apache.datasketches.frequencies.Util.checkOffset;
 import static org.apache.datasketches.frequencies.Util.checkMapSizes;
 import static org.apache.datasketches.frequencies.Util.checkStreamWeight;
 
@@ -295,6 +296,7 @@ public class FrequentItemsSketch<T> {
 
     MemorySegment.copy(srcSeg, JAVA_LONG_UNALIGNED, preBytes, countArray, 0, activeItems);
     checkCounts(countArray, preArr[2]);
+    checkOffset(preArr[3], preArr[2]);
 
     //Get itemArray
     final int itemsOffset = preBytes + (Long.BYTES * activeItems);

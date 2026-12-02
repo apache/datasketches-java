@@ -20,6 +20,7 @@
 package org.apache.datasketches.frequencies;
 
 import static org.apache.datasketches.frequencies.PreambleUtil.LG_MAX_MAP_SIZE_BYTE;
+import static org.apache.datasketches.frequencies.PreambleUtil.OFFSET_LONG;
 import static org.apache.datasketches.frequencies.Util.LG_MAX_MAP_SIZE;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertTrue;
@@ -33,7 +34,8 @@ import org.apache.datasketches.common.SketchesArgumentException;
 import org.testng.annotations.Test;
 
 /**
- * Checks the maximum map size and the item counts read from serialized frequency sketches.
+ * Checks the maximum map size, the item counts and the maximum error offset read from serialized frequency
+ * sketches.
  */
 public class FrequenciesImageCountsTest {
   private static final int COUNTS_START = 32; //after 4 preamble longs
@@ -138,5 +140,32 @@ public class FrequenciesImageCountsTest {
     ByteArrayUtil.putLongLE(bytes, COUNTS_START + 8, 7);
     ByteArrayUtil.putLongLE(bytes, COUNTS_START + 16, 7);
     checkLongsRejected(bytes, "item count");
+  }
+
+  @Test
+  public void checkOffset() {
+    //stream weight 16. The offset is the third preamble long, and the sixth token of the String form.
+    final FrequentLongsSketch purged = new FrequentLongsSketch(8);
+    for (int i = 0; i < 1000; i++) { purged.update(i % 50); }
+    assertTrue(purged.getMaximumError() > 0);
+    assertEquals(FrequentLongsSketch.getInstance(MemorySegment.ofArray(purged.toByteArray())).getMaximumError(),
+        purged.getMaximumError());
+    assertEquals(FrequentLongsSketch.getInstance(purged.serializeToString()).getMaximumError(),
+        purged.getMaximumError());
+    for (final long offset : new long[] {-1, 17, Long.MAX_VALUE, Long.MIN_VALUE}) {
+      final byte[] bytes = longs().toByteArray();
+      ByteArrayUtil.putLongLE(bytes, OFFSET_LONG, offset);
+      checkLongsRejected(bytes, "maximum error offset");
+      final byte[] ibytes = items().toByteArray(new ArrayOfStringsSerDe());
+      ByteArrayUtil.putLongLE(ibytes, OFFSET_LONG, offset);
+      checkItemsRejected(ibytes, "maximum error offset");
+      final String[] tokens = longs().serializeToString().split(",");
+      tokens[5] = Long.toString(offset);
+      checkStringRejected(String.join(",", tokens), "maximum error offset");
+    }
+    //an empty sketch has an offset of 0
+    final String[] tokens = new FrequentLongsSketch(16).serializeToString().split(",");
+    tokens[5] = "1";
+    checkStringRejected(String.join(",", tokens), "maximum error offset");
   }
 }

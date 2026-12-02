@@ -136,6 +136,20 @@ final class Util {
   }
 
   /**
+   * Checks the maximum error offset read from a serialized sketch. The offset is the total weight
+   * removed from each counter by purges, so it is never negative and never exceeds the stream weight.
+   * @param offset the maximum error offset
+   * @param streamWeight the stream weight of the sketch
+   * @throws SketchesArgumentException if the offset is negative or exceeds the stream weight
+   */
+  static void checkOffset(final long offset, final long streamWeight) {
+    if ((offset < 0) || (offset > streamWeight)) {
+      throw new SketchesArgumentException("Possible Corruption: maximum error offset " + offset
+          + " is negative or exceeds the stream weight " + streamWeight);
+    }
+  }
+
+  /**
    * Checks the item counts read from a serialized sketch with checkCount().
    * @param counts the item counts
    * @param streamWeight the stream weight of the sketch
