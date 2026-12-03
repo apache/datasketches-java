@@ -74,6 +74,17 @@ abstract class BitArray implements MemorySegmentStatus {
 
   abstract void setBit(final long index);
 
+  // Word index of a bit. Shift before the narrowing cast: `(int) index >>> 6` casts first, so every
+  // index at or above 2^32 collapses into the low 32 bits and aliases a different bit.
+  static int wordIndex(final long bitIndex) {
+    return (int) (bitIndex >>> 6);
+  }
+
+  // Byte index of a bit. Kept as a long so an index at or above 2^32 does not wrap to byte 0.
+  static long byteOffset(final long bitIndex) {
+    return bitIndex >>> 3;
+  }
+
   abstract long getNumBitsSet();
 
   abstract void reset();

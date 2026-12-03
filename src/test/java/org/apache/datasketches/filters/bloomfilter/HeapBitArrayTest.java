@@ -28,6 +28,7 @@ import java.lang.foreign.MemorySegment;
 
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.common.positional.PositionalSegment;
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 public class HeapBitArrayTest {
@@ -88,6 +89,42 @@ public class HeapBitArrayTest {
     assertThrows(ArrayIndexOutOfBoundsException.class, () -> ba.setBit(4096));
     assertThrows(ArrayIndexOutOfBoundsException.class, () -> ba.getAndSetBit(-30));
     assertThrows(ArrayIndexOutOfBoundsException.class, () -> ba.getAndSetBit(8192));
+  }
+
+  @Test
+  public void wordIndexKeepsBitsAtOrAbove2To32Distinct() {
+    assertEquals(BitArray.wordIndex(0), 0);
+    assertEquals(BitArray.wordIndex(63), 0);
+    assertEquals(BitArray.wordIndex(64), 1);
+    // 2^32 bits is word 2^26. The old `(int) index >>> 6` cast first and returned 0.
+    assertEquals(BitArray.wordIndex(1L << 32), 1 << 26);
+    assertEquals(BitArray.wordIndex((1L << 32) + 70), (1 << 26) + 1);
+    assertEquals(BitArray.byteOffset(1L << 32), 1L << 29);
+    assertEquals(BitArray.byteOffset((1L << 32) + 3), 1L << 29);
+    assertEquals(BitArray.byteOffset((1L << 32) + 8), (1L << 29) + 1);
+  }
+
+  @Test
+  public void bitAtOrAbove2To32DoesNotAliasLowBits() {
+    final HeapBitArray small = new HeapBitArray(128);
+    assertThrows(ArrayIndexOutOfBoundsException.class, () -> small.getBit(1L << 32));
+    assertThrows(ArrayIndexOutOfBoundsException.class, () -> small.setBit(1L << 32));
+    assertThrows(ArrayIndexOutOfBoundsException.class, () -> small.getAndSetBit((1L << 32) + 3));
+    assertFalse(small.getBit(0));
+    assertFalse(small.getBit(3));
+    assertEquals(small.getNumBitsSet(), 0);
+
+    // In-range bit past 2^32. The array is 512MiB plus one word; skip when the heap cannot hold it.
+    if (Runtime.getRuntime().maxMemory() < 1_200_000_000L) {
+      throw new SkipException("heap is too small to allocate a filter past 2^32 bits");
+    }
+    final long numBits = (1L << 32) + 128;
+    final HeapBitArray large = new HeapBitArray(numBits);
+    final long high = (1L << 32) + 5;
+    assertFalse(large.getAndSetBit(high));
+    assertTrue(large.getBit(high));
+    assertFalse(large.getBit(5));
+    assertEquals(large.getNumBitsSet(), 1);
   }
 
   @Test

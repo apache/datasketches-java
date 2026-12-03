@@ -82,6 +82,24 @@ public class DirectBitArrayTest {
   }
 
   @Test
+  public void bitAtOrAbove2To32DoesNotWrapToTheFirstByte() {
+    final byte[] bytes = new byte[56];
+    final MemorySegment wseg = MemorySegment.ofArray(bytes);
+    final DirectBitArray dba = DirectBitArray.initialize(192, wseg);
+    assertThrows(IndexOutOfBoundsException.class, () -> dba.getBit(1L << 32));
+    assertThrows(IndexOutOfBoundsException.class, () -> dba.setBit(1L << 32));
+    assertThrows(IndexOutOfBoundsException.class, () -> dba.getAndSetBit((1L << 32) + 9));
+    assertFalse(dba.getBit(0));
+    assertFalse(dba.getBit(9));
+    assertEquals(dba.getNumBitsSet(), 0);
+
+    dba.setBit(1);
+    final BitArray readOnly = BitArray.wrap(wseg, false);
+    assertTrue(readOnly.getBit(1));
+    assertThrows(IndexOutOfBoundsException.class, () -> readOnly.getBit(1L << 32));
+  }
+
+  @Test
   public void basicInitializeOperationsTest() {
     final byte[] bytes = new byte[56];
     final MemorySegment wseg = MemorySegment.ofArray(bytes);

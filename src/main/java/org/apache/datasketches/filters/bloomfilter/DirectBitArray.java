@@ -109,7 +109,7 @@ final class DirectBitArray extends DirectBitArrayR {
 
   @Override
   boolean getBit(final long index) { //index a bit in an array of bytes
-    return (wseg_.get(JAVA_BYTE, DATA_OFFSET + ((int) index >>> 3)) & (1 << (index & 0x7))) != 0;
+    return (wseg_.get(JAVA_BYTE, DATA_OFFSET + byteOffset(index)) & (1 << (index & 0x7))) != 0;
   }
 
   @Override
@@ -130,7 +130,7 @@ final class DirectBitArray extends DirectBitArrayR {
 
   @Override
   void setBit(final long index) { //index a bit in an array of bytes
-    final long segmentOffset = DATA_OFFSET + ((int) index >>> 3);
+    final long segmentOffset = DATA_OFFSET + byteOffset(index);
     final byte val = wseg_.get(JAVA_BYTE, segmentOffset);
     setBits(wseg_, segmentOffset, (byte) (val | (1 << (index & 0x07))));
     setNumBitsSet(-1); // mark dirty
@@ -138,7 +138,7 @@ final class DirectBitArray extends DirectBitArrayR {
 
   @Override
   boolean getAndSetBit(final long index) { //index a bit in an array of bytes
-    final long segmentOffset = DATA_OFFSET + ((int) index >>> 3);
+    final long segmentOffset = DATA_OFFSET + byteOffset(index);
     final byte mask = (byte) (1 << (index & 0x07));
     final byte val = wseg_.get(JAVA_BYTE, segmentOffset);
     if ((val & mask) != 0) {
