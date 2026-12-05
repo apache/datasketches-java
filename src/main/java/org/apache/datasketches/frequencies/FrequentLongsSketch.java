@@ -42,6 +42,10 @@ import static org.apache.datasketches.frequencies.PreambleUtil.insertPreLongs;
 import static org.apache.datasketches.frequencies.PreambleUtil.insertSerVer;
 import static org.apache.datasketches.frequencies.Util.LG_MIN_MAP_SIZE;
 import static org.apache.datasketches.frequencies.Util.SAMPLE_SIZE;
+import static org.apache.datasketches.frequencies.Util.checkCount;
+import static org.apache.datasketches.frequencies.Util.checkCounts;
+import static org.apache.datasketches.frequencies.Util.checkLgMaxMapSize;
+import static org.apache.datasketches.frequencies.Util.checkOffset;
 import static org.apache.datasketches.frequencies.Util.checkMapSizes;
 import static org.apache.datasketches.frequencies.Util.checkStreamWeight;
 
@@ -260,6 +264,7 @@ public class FrequentLongsSketch {
           "Possible Corruption: Empty flag does not match PreLongs: flags "
             + extractFlags(pre0) + ", preLongs " + preLongs);
     }
+    checkLgMaxMapSize(lgMaxMapSize);                    //Byte 3
     if (lgCurMapSize < LG_MIN_MAP_SIZE) {               //Byte 4
       throw new SketchesArgumentException(
           "Possible Corruption: LgCurMapSize must be at least " + LG_MIN_MAP_SIZE + ": "
@@ -293,6 +298,8 @@ public class FrequentLongsSketch {
     //Get countArray
     final long[] countArray = new long[activeItems];
     MemorySegment.copy(srcSeg, JAVA_LONG_UNALIGNED, preBytes, countArray, 0, activeItems);
+    checkCounts(countArray, preArr[2]);
+    checkOffset(preArr[3], preArr[2]);
 
     //Get itemArray
     final int itemsOffset = preBytes + (Long.BYTES * activeItems);
@@ -312,6 +319,8 @@ public class FrequentLongsSketch {
    *
    * @param string a String representation of a sketch of this class.
    * @return a sketch instance of this class.
+   * @throws SketchesArgumentException if the String is not a valid representation of a sketch of this class,
+   * including when a token that should be a number is not one
    */
   public static FrequentLongsSketch getInstance(final String string) {
     Objects.requireNonNull(string, "string must not be null.");
@@ -320,15 +329,15 @@ public class FrequentLongsSketch {
       throw new SketchesArgumentException(
           "String not long enough: " + tokens.length);
     }
-    final int serVer  = Integer.parseInt(tokens[0]);
-    final int famID   = Integer.parseInt(tokens[1]);
-    final int lgMax   = Integer.parseInt(tokens[2]);
-    final int flags   = Integer.parseInt(tokens[3]);
-    final long streamWt = Long.parseLong(tokens[4]);
-    final long offset       = Long.parseLong(tokens[5]); //error offset
+    final int serVer  = parseIntToken(tokens, 0);
+    final int famID   = parseIntToken(tokens, 1);
+    final int lgMax   = parseIntToken(tokens, 2);
+    final int flags   = parseIntToken(tokens, 3);
+    final long streamWt = parseLongToken(tokens, 4);
+    final long offset       = parseLongToken(tokens, 5); //error offset
     //should always get at least the next 2 from the map
-    final int numActive = Integer.parseInt(tokens[6]);
-    final int lgCur = Integer.numberOfTrailingZeros(Integer.parseInt(tokens[7]));
+    final int numActive = parseIntToken(tokens, 6);
+    final int lgCur = Integer.numberOfTrailingZeros(parseIntToken(tokens, 7));
 
     //checks
     if (serVer != SER_VER) {
@@ -342,6 +351,7 @@ public class FrequentLongsSketch {
             + flags + ", stream weight " + streamWt);
     }
     if (streamWt != 0) { checkStreamWeight(streamWt); }
+    checkLgMaxMapSize(lgMax);
     final int numTokens = tokens.length;
     if ((2 * numActive) != (numTokens - STR_PREAMBLE_TOKENS - 2)) {
       throw new SketchesArgumentException(
@@ -363,6 +373,12 @@ public class FrequentLongsSketch {
       throw new SketchesArgumentException(
           "Possible Corruption: numActive exceeds map capacity: " + numActive);
     }
+
+    long sum = 0;
+    for (int i = 0; i < numActive; i++) { //tokens after the map length alternate item, count
+      sum = checkCount(parseLongToken(tokens, STR_PREAMBLE_TOKENS + 3 + (2 * i)), sum, streamWt);
+    }
+    checkOffset(offset, streamWt);
 
     final FrequentLongsSketch sketch = new FrequentLongsSketch(lgMax, lgCur);
     sketch.streamWeight = streamWt;
@@ -848,6 +864,22 @@ public class FrequentLongsSketch {
     return rowList.toArray(new Row[rowList.size()]);
   }
 
+  private static int parseIntToken(final String[] tokens, final int index) {
+    try {
+      return Integer.parseInt(tokens[index]);
+    } catch (final NumberFormatException e) {
+      throw new SketchesArgumentException("Possible Corruption: token " + index + " is not an int: " + tokens[index]);
+    }
+  }
+
+  private static long parseLongToken(final String[] tokens, final int index) {
+    try {
+      return Long.parseLong(tokens[index]);
+    } catch (final NumberFormatException e) {
+      throw new SketchesArgumentException("Possible Corruption: token " + index + " is not a long: " + tokens[index]);
+    }
+  }
+
   /**
    * Deserializes an array of String tokens into a hash map object of this class.
    *
@@ -856,13 +888,13 @@ public class FrequentLongsSketch {
    */
   static ReversePurgeLongHashMap deserializeFromStringArray(final String[] tokens) {
     final int ignore = STR_PREAMBLE_TOKENS;
-    final int numActive = Integer.parseInt(tokens[ignore]);
-    final int length = Integer.parseInt(tokens[ignore + 1]);
+    final int numActive = parseIntToken(tokens, ignore);
+    final int length = parseIntToken(tokens, ignore + 1);
     final ReversePurgeLongHashMap hashMap = new ReversePurgeLongHashMap(length);
     int j = 2 + ignore;
     for (int i = 0; i < numActive; i++) {
-      final long key = Long.parseLong(tokens[j++]);
-      final long value = Long.parseLong(tokens[j++]);
+      final long key = parseLongToken(tokens, j++);
+      final long value = parseLongToken(tokens, j++);
       hashMap.adjustOrPutValue(key, value);
     }
     return hashMap;

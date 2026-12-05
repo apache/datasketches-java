@@ -120,12 +120,15 @@ final class KllMemorySegmentValidate {
         n = getMemorySegmentN(srcSeg);
         minK = getMemorySegmentMinK(srcSeg);
         numLevels = getMemorySegmentNumLevels(srcSeg);
+        checkLevelsFit(numLevels);
         // Get Levels Arr and add the last element
         levelsArr = new int[numLevels + 1];
         MemorySegment.copy(srcSeg, JAVA_INT_UNALIGNED, DATA_START_ADR, levelsArr, 0, numLevels); //copies all except the last one
         final int capacityItems = KllHelper.computeTotalItemCapacity(k, m, numLevels);
         levelsArr[numLevels] = capacityItems; //load the last one
+        checkLevels();
         sketchBytes = computeSketchBytes(srcSeg, sketchType, levelsArr, false, serDe);
+        checkSketchBytes();
         checkN(false);
         break;
       }
@@ -155,15 +158,52 @@ final class KllMemorySegmentValidate {
         n = getMemorySegmentN(srcSeg);
         minK = getMemorySegmentMinK(srcSeg);
         numLevels = getMemorySegmentNumLevels(srcSeg);
+        checkLevelsFit(numLevels + 1);
         levelsArr = new int[numLevels + 1];
         MemorySegment.copy(srcSeg, JAVA_INT_UNALIGNED, DATA_START_ADR, levelsArr, 0, numLevels + 1);
-
-
+        final int capacityItems = KllHelper.computeTotalItemCapacity(k, m, numLevels);
+        if (levelsArr[numLevels] != capacityItems) {
+          throw new SketchesArgumentException(LEVELS_CAPACITY + "capacity: " + levelsArr[numLevels]
+              + ", expected: " + capacityItems);
+        }
+        checkLevels();
         sketchBytes = computeSketchBytes(srcSeg, sketchType, levelsArr, true, serDe);
+        checkSketchBytes();
         checkN(true);
         break;
       }
       default: break; //can not happen
+    }
+  }
+
+  //The image must have at least one level, and must hold the stored part of the levels array.
+  private void checkLevelsFit(final int storedLevels) {
+    if (numLevels < 1) { throw new SketchesArgumentException(LEVELS_INVALID + "numLevels: " + numLevels); }
+    final long levelsEnd = DATA_START_ADR + ((long) storedLevels * Integer.BYTES);
+    if (levelsEnd > srcSeg.byteSize()) {
+      throw new SketchesArgumentException(MEMORY_TOO_SMALL_FOR_IMAGE + "needed: " + levelsEnd + ", actual: "
+          + srcSeg.byteSize());
+    }
+  }
+
+  //The level boundaries start at zero or more and never decrease. The top boundary is the item capacity,
+  //which is checked against k, m and numLevels before this is called.
+  private void checkLevels() {
+    if (levelsArr[0] < 0) {
+      throw new SketchesArgumentException(LEVELS_INVALID + "levels[0]: " + levelsArr[0]);
+    }
+    for (int i = 0; i < numLevels; i++) {
+      if (levelsArr[i] > levelsArr[i + 1]) {
+        throw new SketchesArgumentException(LEVELS_INVALID + "levels[" + i + "]: " + levelsArr[i]
+            + " > levels[" + (i + 1) + "]: " + levelsArr[i + 1]);
+      }
+    }
+  }
+
+  private void checkSketchBytes() {
+    if (sketchBytes > srcSeg.byteSize()) {
+      throw new SketchesArgumentException(MEMORY_TOO_SMALL_FOR_IMAGE + "needed: " + sketchBytes + ", actual: "
+          + srcSeg.byteSize());
     }
   }
 
@@ -214,5 +254,9 @@ final class KllMemorySegmentValidate {
   static final String NOT_EMPTY_NO_ITEMS = "Possible corruption: a sketch that is not empty retains no items. ";
   static final String SRC_NOT_KLL = "FamilyID Field must be: " + Family.KLL.getID() + ", NOT: ";
   static final String MEMORY_TOO_SMALL = "A sketch MemorySegment image must be at least 8 bytes. ";
+  static final String MEMORY_TOO_SMALL_FOR_IMAGE = "Possible corruption: the MemorySegment is smaller than the image. ";
+  static final String LEVELS_INVALID = "Possible corruption: invalid levels array. ";
+  static final String LEVELS_CAPACITY =
+      "Possible corruption: the levels array does not match the item capacity for k, m and numLevels. ";
 
 }

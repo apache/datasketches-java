@@ -32,6 +32,11 @@ final class Util {
   static final int LG_MIN_MAP_SIZE = 3;
 
   /**
+   * The largest lgMaxMapSize: the sketch takes maxMapSize as a positive int power of 2.
+   */
+  static final int LG_MAX_MAP_SIZE = 30;
+
+  /**
    * This constant is large enough so that computing the median of SAMPLE_SIZE
    * randomly selected entries from a list of numbers and outputting
    * the empirical median will give a constant-factor approximation to the 
@@ -99,6 +104,60 @@ final class Util {
       throw new SketchesArgumentException(
           "Possible Corruption: stream weight of a non-empty sketch must be positive: " + streamWeight);
     }
+  }
+
+  /**
+   * Checks the lgMaxMapSize read from a serialized sketch.
+   * @param lgMaxMapSize log2 of the maximum map size
+   * @throws SketchesArgumentException if it is larger than a sketch can be constructed with
+   */
+  static void checkLgMaxMapSize(final int lgMaxMapSize) {
+    if (lgMaxMapSize > LG_MAX_MAP_SIZE) {
+      throw new SketchesArgumentException(
+          "Possible Corruption: LgMaxMapSize must not exceed " + LG_MAX_MAP_SIZE + ": " + lgMaxMapSize);
+    }
+  }
+
+  /**
+   * Checks one item count read from a serialized sketch, and adds it to the sum of the counts so far.
+   * Each item has a positive count, and together they cannot exceed the stream weight.
+   * @param count the item count
+   * @param sum the sum of the counts checked so far
+   * @param streamWeight the stream weight of the sketch
+   * @return the sum of the counts, including this one
+   * @throws SketchesArgumentException if the count is not positive or the sum exceeds the stream weight
+   */
+  static long checkCount(final long count, final long sum, final long streamWeight) {
+    if ((count <= 0) || (count > (streamWeight - sum))) {
+      throw new SketchesArgumentException("Possible Corruption: item count " + count
+          + " is not positive or the item counts exceed the stream weight " + streamWeight);
+    }
+    return sum + count;
+  }
+
+  /**
+   * Checks the maximum error offset read from a serialized sketch. The offset is the total weight
+   * removed from each counter by purges, so it is never negative and never exceeds the stream weight.
+   * @param offset the maximum error offset
+   * @param streamWeight the stream weight of the sketch
+   * @throws SketchesArgumentException if the offset is negative or exceeds the stream weight
+   */
+  static void checkOffset(final long offset, final long streamWeight) {
+    if ((offset < 0) || (offset > streamWeight)) {
+      throw new SketchesArgumentException("Possible Corruption: maximum error offset " + offset
+          + " is negative or exceeds the stream weight " + streamWeight);
+    }
+  }
+
+  /**
+   * Checks the item counts read from a serialized sketch with checkCount().
+   * @param counts the item counts
+   * @param streamWeight the stream weight of the sketch
+   * @throws SketchesArgumentException if the counts are not consistent with the stream weight
+   */
+  static void checkCounts(final long[] counts, final long streamWeight) {
+    long sum = 0;
+    for (final long count : counts) { sum = checkCount(count, sum, streamWeight); }
   }
 
 }

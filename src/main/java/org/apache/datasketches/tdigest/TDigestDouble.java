@@ -222,7 +222,7 @@ public final class TDigestDouble {
     if (value < firstMean) {
       if ((firstMean - minValue_) > 0) {
         if (value == minValue_) { return 0.5 / centroidsWeight_; }
-        return (1.0 + (((value - minValue_) / (firstMean - minValue_))
+        return (1.0 + (fraction(value, minValue_, firstMean)
             * ((centroidWeights_[0] / 2.0) - 1.0))) / centroidsWeight_;
       }
       return 0; // should never happen
@@ -233,7 +233,7 @@ public final class TDigestDouble {
     if (value > lastMean) {
       if ((maxValue_ - lastMean) > 0) {
         if (value == maxValue_) { return 1.0 - (0.5 / centroidsWeight_); }
-        return 1.0 - ((1.0 + (((maxValue_ - value) / (maxValue_ - lastMean))
+        return 1.0 - ((1.0 + (fraction(-value, -maxValue_, -lastMean)
             * ((centroidWeights_[numCentroids_ - 1] / 2.0) - 1.0))) / centroidsWeight_);
       }
       return 1; // should never happen
@@ -255,9 +255,16 @@ public final class TDigestDouble {
     while (i != upper) { weightDelta += centroidWeights_[i++]; }
     weightDelta -= centroidWeights_[lower] / 2.0;
     weightDelta += centroidWeights_[upper] / 2.0;
-    if ((centroidMeans_[upper] - centroidMeans_[lower]) > 0) {
-      return (weightBelow + ((weightDelta * (value - centroidMeans_[lower]))
-          / (centroidMeans_[upper] - centroidMeans_[lower]))) / centroidsWeight_;
+    final double lo = centroidMeans_[lower];
+    final double hi = centroidMeans_[upper];
+    if ((hi - lo) > 0) {
+      //multiply first, as before, unless that is not finite for values near the largest double
+      final double product = weightDelta * (value - lo);
+      final double range = hi - lo;
+      final double interpolated = (Double.isFinite(product) && Double.isFinite(range))
+          ? product / range
+          : weightDelta * fraction(value, lo, hi);
+      return (weightBelow + interpolated) / centroidsWeight_;
     }
     return (weightBelow + (weightDelta / 2.0)) / centroidsWeight_;
   }
@@ -282,13 +289,13 @@ public final class TDigestDouble {
     if (weight > (centroidsWeight_ - 1.0)) { return maxValue_; }
     final double firstWeight = centroidWeights_[0];
     if ((firstWeight > 1) && (weight < (firstWeight / 2.0))) {
-      return minValue_ + (((weight - 1.0) / ((firstWeight / 2.0) - 1.0)) * (centroidMeans_[0] - minValue_));
+      return interpolate(minValue_, centroidMeans_[0], (weight - 1.0) / ((firstWeight / 2.0) - 1.0));
     }
     final double lastWeight = centroidWeights_[numCentroids_ - 1];
     if ((lastWeight > 1) && ((centroidsWeight_ - weight) <= (lastWeight / 2.0))) {
       if (lastWeight == 2) { return maxValue_; }
-      return maxValue_ - (((centroidsWeight_ - weight - 1.0) / ((lastWeight / 2.0) - 1.0))
-          * (maxValue_ - centroidMeans_[numCentroids_ - 1]));
+      return interpolate(maxValue_, centroidMeans_[numCentroids_ - 1],
+          (centroidsWeight_ - weight - 1.0) / ((lastWeight / 2.0) - 1.0));
     }
 
     // interpolate between extremes
@@ -512,7 +519,7 @@ public final class TDigestDouble {
       checkSerializedSize(seg, 32);
       final double min = seg.get(JAVA_DOUBLE_UNALIGNED_BIG_ENDIAN, offset); offset += Double.BYTES;
       final double max = seg.get(JAVA_DOUBLE_UNALIGNED_BIG_ENDIAN, offset); offset += Double.BYTES;
-      final short k = (short) seg.get(JAVA_DOUBLE_UNALIGNED_BIG_ENDIAN, offset); offset += Double.BYTES;
+      final short k = readCompatibilityK(seg.get(JAVA_DOUBLE_UNALIGNED_BIG_ENDIAN, offset)); offset += Double.BYTES;
       final int numCentroids = seg.get(JAVA_INT_UNALIGNED_BIG_ENDIAN, offset); offset += Integer.BYTES;
       checkDeserializedCounts(k, numCentroids, 0);
       checkSerializedSize(seg, offset + (16L * numCentroids));
@@ -532,7 +539,7 @@ public final class TDigestDouble {
     checkSerializedSize(seg, 30);
     final double min = seg.get(JAVA_DOUBLE_UNALIGNED_BIG_ENDIAN, offset); offset += Double.BYTES;
     final double max = seg.get(JAVA_DOUBLE_UNALIGNED_BIG_ENDIAN, offset);offset += Double.BYTES;
-    final short k = (short) seg.get(JAVA_FLOAT_UNALIGNED_BIG_ENDIAN, offset); offset += Float.BYTES;
+    final short k = readCompatibilityK(seg.get(JAVA_FLOAT_UNALIGNED_BIG_ENDIAN, offset)); offset += Float.BYTES;
     // reference implementation stores capacities of the array of centroids and the buffer as shorts
     // they can be derived from k in the constructor
     seg.get(JAVA_INT_UNALIGNED_BIG_ENDIAN, offset); offset += Integer.BYTES;
@@ -564,6 +571,14 @@ public final class TDigestDouble {
     if (weight < 1) {
       throw new SketchesArgumentException("Deserialized centroid weight must be positive, actual: " + weight);
     }
+  }
+
+  private static short readCompatibilityK(final double k) {
+    // Validate before narrowing: a cast to short wraps, so an out-of-range k could become a valid one.
+    if (!(k >= 10) || (k > Short.MAX_VALUE)) {
+      throw new SketchesArgumentException("Deserialized k must be in [10, " + Short.MAX_VALUE + "], actual: " + k);
+    }
+    return (short) k;
   }
 
   private static long readCompatibilityWeight(final double weight) {
@@ -814,6 +829,28 @@ public final class TDigestDouble {
       // differ by up to 1 ulp, which could change which centroids get combined in merge()
       return (4 * StrictMath.log(n / compression)) + 24;
     }
+  }
+
+  /*
+   * Returns the value the given fraction f of the way from a to b, with f in [0, 1].
+   * When a and b have opposite signs near the largest double, b - a is not finite; the convex combination of
+   * a and b, whose terms then have opposite signs, stays finite.
+   */
+  private static double interpolate(final double a, final double b, final double f) {
+    final double diff = b - a;
+    if (Double.isFinite(diff)) { return a + (f * diff); }
+    return (a * (1 - f)) + (b * f);
+  }
+
+  /*
+   * Returns where value lies between lo and hi, as a fraction from 0 to 1, given lo <= value <= hi and lo < hi.
+   * When lo and hi have opposite signs near the largest double, hi - lo is not finite; the halves of the
+   * values then give the same fraction.
+   */
+  private static double fraction(final double value, final double lo, final double hi) {
+    final double range = hi - lo;
+    if (Double.isFinite(range)) { return (value - lo) / range; }
+    return ((value / 2) - (lo / 2)) / ((hi / 2) - (lo / 2));
   }
 
   /*

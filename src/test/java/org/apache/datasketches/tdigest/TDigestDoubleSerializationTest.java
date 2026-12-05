@@ -273,6 +273,46 @@ public class TDigestDoubleSerializationTest {
     }
   }
 
+  // A tail centroid of weight 3 can hold one extreme value and two of the opposite sign, so its mean and the
+  // extreme have opposite signs. Near the largest double their difference is not finite.
+  @Test
+  public void tailQuantilesNearDoubleLimits() {
+    final double m = Double.MAX_VALUE;
+    final double[][] meansByTail = {{m / 3, m / 2, 0.9 * m}, {-0.9 * m, -m / 2, -m / 3}}; //left tail, right tail
+    for (final double[] means : meansByTail) {
+      final byte[] bytes = serialize(false, false, -m, m, means, new double[] {3, 4, 3}, new double[0]);
+      final TDigestDouble td = TDigestDouble.heapify(MemorySegment.ofArray(bytes), false);
+      for (int j = 0; j <= 1000; j++) {
+        final double q = td.getQuantile(j / 1000.0);
+        assertEquals(Double.isFinite(q), true, "rank " + (j / 1000.0) + ": " + q);
+      }
+    }
+  }
+
+  // The reference formats store k as a double or a float, at byte 20, after the type, min and max.
+  @Test(dataProvider = "precisions")
+  public void compatK(final boolean isFloat) {
+    final double[] means = {0.5};
+    final double[] weights = {1};
+    for (final double k : new double[] {10, 10.5, Short.MAX_VALUE}) {
+      final byte[] bytes = serialize(true, isFloat, 0, 1, means, weights, new double[0]);
+      putCompatK(bytes, k, isFloat);
+      assertEquals(TDigestDouble.heapify(MemorySegment.ofArray(bytes), isFloat).getK(), (short) k);
+    }
+    //65546 and 65536 + 100 would wrap to the valid k of 10 and 100 in a cast to short
+    for (final double k : new double[] {9, -1, 0, Short.MAX_VALUE + 1, 65546, 65636, 1e10,
+        Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+      final byte[] bytes = serialize(true, isFloat, 0, 1, means, weights, new double[0]);
+      putCompatK(bytes, k, isFloat);
+      assertInvalid(bytes, isFloat);
+    }
+  }
+
+  private static void putCompatK(final byte[] bytes, final double k, final boolean isFloat) {
+    final ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN);
+    if (isFloat) { buffer.putFloat(20, (float) k); } else { buffer.putDouble(20, k); }
+  }
+
   private static void assertInvalid(final byte[] bytes, final boolean isFloat) {
     assertThrows(SketchesArgumentException.class, () -> TDigestDouble.heapify(MemorySegment.ofArray(bytes), isFloat));
   }
