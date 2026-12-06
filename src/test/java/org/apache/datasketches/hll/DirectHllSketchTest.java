@@ -19,12 +19,15 @@
 
 package org.apache.datasketches.hll;
 
+import static org.apache.datasketches.hll.PreambleUtil.extractAuxCount;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.fail;
 
+import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.HashSet;
+import java.util.Random;
 
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.common.SketchesReadOnlyException;
@@ -155,6 +158,37 @@ public class DirectHllSketchTest {
     final HllSketch sk2 = HllSketch.wrap(compSeg);
     final byte[] udByteArr2 = sk2.toUpdatableByteArray();
     assertEquals(udByteArr2, udByteArr);
+  }
+
+  @Test
+  public void checkDirectHll4ClearsAuxCountWhenCurMinShiftEmptiesAuxMap() {
+    final int lgK = 12;
+    final Random rnd = new Random(827);
+    try (Arena arena = Arena.ofConfined()) {
+      for (int key = 0; key < 8; key++) {
+        final MemorySegment seg = arena.allocate(HllSketch.getMaxUpdatableSerializationBytes(lgK, TgtHllType.HLL_4));
+        HllSketch live = new HllSketch(lgK, TgtHllType.HLL_4, seg);
+        final HllSketch onHeap = new HllSketch(lgK, TgtHllType.HLL_4);
+        for (int event = 1; event <= 100_000; event++) {
+          final String visitor = "visitor-" + rnd.nextInt(1_000_000);
+          live.update(visitor);
+          onHeap.update(visitor);
+          if ((event % 2_000) == 0) {
+            final String at = "key " + key + ", event " + event;
+            if (onHeap.getCurMode() == CurMode.HLL) { //the aux count exists only in HLL mode
+              final AuxHashMap aux = ((AbstractHllArray) onHeap.hllSketchImpl).getAuxHashMap();
+              assertEquals(extractAuxCount(seg), (aux == null) ? 0 : aux.getAuxCount(),
+                           "aux count in the segment, " + at);
+            }
+
+            assertEquals(HllSketch.heapify(live.toCompactByteArray()).getEstimate(), onHeap.getEstimate(), at);
+
+            live = HllSketch.writableWrap(seg);
+            assertEquals(live.getEstimate(), onHeap.getEstimate(), at);
+          }
+        }
+      }
+    }
   }
 
   @Test
