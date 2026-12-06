@@ -209,7 +209,7 @@ abstract class DirectHllArray extends AbstractHllArray {
       assert !compact; //must not be compact
       this.auxHashMap = auxHashMap; //In case of read-only this works.
       if ((auxHashMap == null) && (wseg != null)) {
-        // auxHashMap can be null. In this case, we have to invalidate previous value.
+        // Clear the aux count stored in the segment so it matches the empty aux map.
         insertAuxCount(wseg, 0);
       }
     }
