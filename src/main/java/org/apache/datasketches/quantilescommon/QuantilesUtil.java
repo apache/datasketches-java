@@ -38,11 +38,11 @@ public final class QuantilesUtil {
   private QuantilesUtil() {}
 
   /**
-   * Checks that the given normalized rank: <i>0 &le; nRank &le; 1.0</i>.
+   * Checks that the given normalized rank is not NaN and satisfies <i>0 &le; nRank &le; 1.0</i>.
    * @param nRank the given normalized rank.
    */
   public static final void checkNormalizedRankBounds(final double nRank) {
-    if ((nRank < 0.0) || (nRank > 1.0)) {
+    if (Double.isNaN(nRank) || (nRank < 0.0) || (nRank > 1.0)) {
       throw new SketchesArgumentException(
           "A normalized rank must be >= 0 and <= 1.0: " + nRank);
     }
