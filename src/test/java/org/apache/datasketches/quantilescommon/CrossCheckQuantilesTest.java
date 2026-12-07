@@ -31,6 +31,7 @@ import static org.apache.datasketches.quantilescommon.QuantileSearchCriteria.EXC
 import static org.apache.datasketches.quantilescommon.QuantileSearchCriteria.INCLUSIVE;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.expectThrows;
 
 import java.util.Comparator;
 
@@ -39,6 +40,7 @@ import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.kll.KllDoublesSketch;
 import org.apache.datasketches.kll.KllFloatsSketch;
 import org.apache.datasketches.kll.KllItemsSketch;
+import org.apache.datasketches.kll.KllLongsSketch;
 import org.apache.datasketches.quantiles.QuantilesDoublesSketch;
 import org.apache.datasketches.quantiles.QuantilesItemsSketch;
 import org.apache.datasketches.quantiles.UpdatableQuantilesDoublesSketch;
@@ -142,6 +144,56 @@ public class CrossCheckQuantilesTest {
   ItemsSketchSortedView<String> kllItemsSV = null;
 
   public CrossCheckQuantilesTest() {}
+
+  @Test
+  public void checkNaNRanks() throws Exception {
+    buildDataSets();
+    buildSVs(2);
+    buildSketches(2);
+    final KllLongsSketch longsSk = KllLongsSketch.newHeapInstance(k);
+    longsSk.update(10);
+    longsSk.update(20);
+    final double[] ranks = {0.0, Double.NaN, 1.0};
+
+    for (final QuantileSearchCriteria crit : QuantileSearchCriteria.values()) {
+      expectThrows(SketchesArgumentException.class, () -> floatsSV.getQuantile(Double.NaN, crit));
+      expectThrows(SketchesArgumentException.class, () -> doublesSV.getQuantile(Double.NaN, crit));
+      expectThrows(SketchesArgumentException.class, () -> longsSk.getSortedView().getQuantile(Double.NaN, crit));
+      expectThrows(SketchesArgumentException.class, () -> kllItemsSV.getQuantile(Double.NaN, crit));
+      expectThrows(SketchesArgumentException.class, () -> classicItemsSV.getQuantile(Double.NaN, crit));
+
+      expectThrows(SketchesArgumentException.class, () -> reqFloatsSk.getQuantile(Double.NaN, crit));
+      expectThrows(SketchesArgumentException.class, () -> kllFloatsSk.getQuantile(Double.NaN, crit));
+      expectThrows(SketchesArgumentException.class, () -> kllDoublesSk.getQuantile(Double.NaN, crit));
+      expectThrows(SketchesArgumentException.class, () -> longsSk.getQuantile(Double.NaN, crit));
+      expectThrows(SketchesArgumentException.class, () -> classicDoublesSk.getQuantile(Double.NaN, crit));
+      expectThrows(SketchesArgumentException.class, () -> kllItemsSk.getQuantile(Double.NaN, crit));
+      expectThrows(SketchesArgumentException.class, () -> itemsSk.getQuantile(Double.NaN, crit));
+
+      expectThrows(SketchesArgumentException.class, () -> reqFloatsSk.getQuantiles(ranks, crit));
+      expectThrows(SketchesArgumentException.class, () -> kllFloatsSk.getQuantiles(ranks, crit));
+      expectThrows(SketchesArgumentException.class, () -> kllDoublesSk.getQuantiles(ranks, crit));
+      expectThrows(SketchesArgumentException.class, () -> longsSk.getQuantiles(ranks, crit));
+      expectThrows(SketchesArgumentException.class, () -> classicDoublesSk.getQuantiles(ranks, crit));
+      expectThrows(SketchesArgumentException.class, () -> kllItemsSk.getQuantiles(ranks, crit));
+      expectThrows(SketchesArgumentException.class, () -> itemsSk.getQuantiles(ranks, crit));
+    }
+
+    expectThrows(SketchesArgumentException.class, () -> reqFloatsSk.getQuantileLowerBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> reqFloatsSk.getQuantileUpperBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> kllFloatsSk.getQuantileLowerBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> kllFloatsSk.getQuantileUpperBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> kllDoublesSk.getQuantileLowerBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> kllDoublesSk.getQuantileUpperBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> longsSk.getQuantileLowerBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> longsSk.getQuantileUpperBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> classicDoublesSk.getQuantileLowerBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> classicDoublesSk.getQuantileUpperBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> kllItemsSk.getQuantileLowerBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> kllItemsSk.getQuantileUpperBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> itemsSk.getQuantileLowerBound(Double.NaN));
+    expectThrows(SketchesArgumentException.class, () -> itemsSk.getQuantileUpperBound(Double.NaN));
+  }
 
   @Test
   public void runTests() throws Exception {
