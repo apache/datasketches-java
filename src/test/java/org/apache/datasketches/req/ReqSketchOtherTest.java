@@ -27,6 +27,7 @@ import static org.apache.datasketches.quantilescommon.QuantileSearchCriteria.EXC
 import static org.apache.datasketches.quantilescommon.QuantileSearchCriteria.INCLUSIVE;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertNotNull;
+import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.fail;
 
@@ -127,7 +128,9 @@ public class ReqSketchOtherTest {
   public void checkNonFiniteGetRank() {
     final ReqSketch sk = ReqSketch.builder().build();
     sk.update(1);
-    try { sk.getRank(Float.POSITIVE_INFINITY); fail(); } catch (final AssertionError e) {}
+    assertEquals(sk.getRank(Float.POSITIVE_INFINITY), 1.0);
+    assertEquals(sk.getRank(Float.NEGATIVE_INFINITY), 0.0);
+    assertThrows(SketchesArgumentException.class, () -> sk.getRank(Float.NaN));
   }
 
   @Test

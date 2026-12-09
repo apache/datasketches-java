@@ -21,6 +21,7 @@
 package org.apache.datasketches.req;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.fail;
 
 import java.lang.foreign.MemorySegment;
@@ -104,12 +105,7 @@ public class ReqMergeLimitsTest {
         otherN += 10L << lgWeights[h];
       }
       final ReqSketch other = new ReqSketch(K, hra, otherN, -1029f, -1000f, otherComps);
-      try {
-        sk.merge(other);
-        fail();
-      } catch (final AssertionError e) {
-        //expected: compactor lgWeights differ
-      }
+      assertThrows(AssertionError.class, () -> sk.merge(other)); //compactor lgWeights differ
       assertEquals(sk.getN(), startN + 10 + 20); //levels 0 and 1 were merged
       assertEquals(sk.getMinItem(), -1029f); //other's min, since some of its items were merged
       assertEquals(sk.getMaxItem(), 499f);
