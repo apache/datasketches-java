@@ -154,8 +154,8 @@ public final class EbppsItemsSketch<T> {
     }
 
     final long n = PreambleUtil.extractN(srcSeg);
-    if (n < 0) {
-      throw new SketchesArgumentException("Possible Corruption: n cannot be negative: " + n);
+    if (n <= 0) { // a sketch with n == 0 is always written with the empty flag
+      throw new SketchesArgumentException("Possible Corruption: a non-empty sketch must have n > 0: " + n);
     }
 
     final double cumWt = PreambleUtil.extractEbppsCumulativeWeight(srcSeg);

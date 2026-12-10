@@ -266,6 +266,18 @@ public class EbppsItemsSketchTest {
   }
 
   @Test(expectedExceptions = SketchesArgumentException.class)
+  public void deserializeNonEmptyZeroN() {
+    final EbppsItemsSketch<String> sk = new EbppsItemsSketch<>(5);
+    for (int i = 0; i < 10; ++i) {
+      sk.update(Integer.toString(i));
+    }
+    final byte[] bytes = sk.toByteArray(new ArrayOfStringsSerDe());
+    final MemorySegment seg = MemorySegment.ofArray(bytes);
+    PreambleUtil.insertN(seg, 0); // the empty flag stays clear
+    EbppsItemsSketch.heapify(seg, new ArrayOfStringsSerDe());
+  }
+
+  @Test(expectedExceptions = SketchesArgumentException.class)
   public void deserializeNaNCumulativeWeight() {
     final EbppsItemsSketch<String> sk = new EbppsItemsSketch<>(5);
     for (int i = 0; i < 10; ++i) {
