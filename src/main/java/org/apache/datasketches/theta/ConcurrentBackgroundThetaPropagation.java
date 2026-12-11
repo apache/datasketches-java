@@ -76,7 +76,18 @@ final class ConcurrentBackgroundThetaPropagation implements Runnable {
       return;
     }
 
-    // 2) handle propagation: either of a single hash or of a sketch
+    // 2) handle propagation: either of a single hash or of a sketch.
+    // Hold the shared sketch, so readers never see it part way through an update or a rebuild.
+    sharedThetaSketch.startBackgroundPropagation();
+    try {
+      propagateData();
+    } finally {
+      // 3) complete propagation: release the shared sketch and ping local buffer
+      sharedThetaSketch.endPropagation(localPropagationInProgress, true);
+    }
+  }
+
+  private void propagateData() {
     if (singleHash != ConcurrentSharedThetaSketch.NOT_SINGLE_HASH) {
       sharedThetaSketch.propagate(singleHash);
     } else if (sketchIn != null) {
@@ -102,9 +113,6 @@ final class ConcurrentBackgroundThetaPropagation implements Runnable {
         }
       }
     }
-
-    // 3) complete propagation: ping local buffer
-    sharedThetaSketch.endPropagation(localPropagationInProgress, false);
   }
 
 }

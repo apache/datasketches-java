@@ -19,6 +19,7 @@
 
 package org.apache.datasketches.theta;
 
+import java.lang.foreign.MemorySegment;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -115,18 +116,53 @@ final class ConcurrentHeapQuickSelectSketch extends HeapQuickSelectSketch
 
   @Override
   public byte[] toByteArray() {
-    while (!sharedPropagationInProgress_.compareAndSet(false, true)) { /* busy wait till free */ }
-    final byte[] res = super.toByteArray();
-    sharedPropagationInProgress_.set(false);
-    return res;
+    holdShared();
+    try {
+      return super.toByteArray();
+    } finally {
+      releaseShared();
+    }
   }
 
   //UpdatableThetaSketch overrides
 
+  /**
+   * {@inheritDoc}
+   * Waits until no propagation is in progress, so the count and the entries come from the same state.
+   */
+  @Override
+  public CompactThetaSketch compact(final boolean dstOrdered, final MemorySegment dstWSeg) {
+    holdShared();
+    try {
+      return super.compact(dstOrdered, dstWSeg);
+    } finally {
+      releaseShared();
+    }
+  }
+
+  /**
+   * {@inheritDoc}
+   * Waits until no propagation is in progress, so the count and the entries come from the same state.
+   */
+  @Override
+  public CompactThetaSketch compactTrimmed(final boolean dstOrdered, final MemorySegment dstWSeg) {
+    holdShared();
+    try {
+      return super.compactTrimmed(dstOrdered, dstWSeg);
+    } finally {
+      releaseShared();
+    }
+  }
+
   @Override
   public UpdatableThetaSketch rebuild() {
-    super.rebuild();
-    updateEstimationSnapshot();
+    holdShared();
+    try {
+      super.rebuild();
+      updateEstimationSnapshot();
+    } finally {
+      releaseShared();
+    }
     return this;
   }
 
@@ -158,17 +194,23 @@ final class ConcurrentHeapQuickSelectSketch extends HeapQuickSelectSketch
 
   @Override
   public boolean startEagerPropagation() {
-    while (!sharedPropagationInProgress_.compareAndSet(false, true)) { /* busy wait till free */ }
+    holdShared();
     return (!isEstimationMode());// no eager propagation is allowed in estimation mode
   }
 
   @Override
-  public void endPropagation(final AtomicBoolean localPropagationInProgress, final boolean isEager) {
+  public void startBackgroundPropagation() {
+    holdShared();
+  }
+
+  @Override
+  public void endPropagation(final AtomicBoolean localPropagationInProgress,
+      final boolean releaseSharedFlag) {
     //update volatile theta, uniques estimate and propagation flag
     updateVolatileTheta();
     updateEstimationSnapshot();
-    if (isEager) {
-      sharedPropagationInProgress_.set(false);
+    if (releaseSharedFlag) {
+      releaseShared();
     }
     if (localPropagationInProgress != null) {
       localPropagationInProgress.set(false); //clear local propagation flag
@@ -243,6 +285,18 @@ final class ConcurrentHeapQuickSelectSketch extends HeapQuickSelectSketch
   }
 
   //Restricted
+
+  /**
+   * Waits until no other thread holds the shared sketch, then holds it.
+   * Propagation, compact(), compactTrimmed(), toByteArray() and rebuild() all hold it.
+   */
+  private void holdShared() {
+    while (!sharedPropagationInProgress_.compareAndSet(false, true)) { /* busy wait till free */ }
+  }
+
+  private void releaseShared() {
+    sharedPropagationInProgress_.set(false);
+  }
 
   /**
    * Advances the epoch while there is no background propagation
