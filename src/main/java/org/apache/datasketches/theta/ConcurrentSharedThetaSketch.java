@@ -54,14 +54,23 @@ interface ConcurrentSharedThetaSketch extends MemorySegmentStatus {
   boolean startEagerPropagation();
 
   /**
+   * Ensures mutual exclusion for a background propagation. Waits until no other thread holds the
+   * shared sketch, the same way eager propagation does, so that readers such as compact() and
+   * toByteArray() never see the sketch part way through a propagation.
+   * The caller must end the block with endPropagation(..., true).
+   */
+  void startBackgroundPropagation();
+
+  /**
    * Completes the propagation: end mutual exclusion block.
    * Notifies the local thread the propagation is completed
    *
    * @param localPropagationInProgress the synchronization primitive through which propagator
    *                                   notifies local thread the propagation is completed
-   * @param isEager true if the propagation is in eager mode
+   * @param releaseSharedFlag true if the caller holds the shared sketch, after
+   *                          startEagerPropagation() or startBackgroundPropagation()
    */
-  void endPropagation(AtomicBoolean localPropagationInProgress, boolean isEager);
+  void endPropagation(AtomicBoolean localPropagationInProgress, boolean releaseSharedFlag);
 
   /**
    * Returns the value of the volatile theta managed by the shared sketch
@@ -70,9 +79,10 @@ interface ConcurrentSharedThetaSketch extends MemorySegmentStatus {
   long getVolatileTheta();
 
   /**
-   * Awaits termination of background (lazy) propagation tasks
+   * Waits until every background (lazy) propagation task submitted so far has finished.
+   * The propagation service stays available for later propagations.
    */
-  void awaitBgPropagationTermination();
+  void awaitBgPropagation();
 
   /**
    * Init background (lazy) propagation service

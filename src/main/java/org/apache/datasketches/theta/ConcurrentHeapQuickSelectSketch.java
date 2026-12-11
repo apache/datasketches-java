@@ -19,11 +19,13 @@
 
 package org.apache.datasketches.theta;
 
+import java.lang.foreign.MemorySegment;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.apache.datasketches.common.ResizeFactor;
+import org.apache.datasketches.common.SketchesStateException;
 import org.apache.datasketches.common.SuppressFBWarnings;
 
 /**
@@ -115,18 +117,53 @@ final class ConcurrentHeapQuickSelectSketch extends HeapQuickSelectSketch
 
   @Override
   public byte[] toByteArray() {
-    while (!sharedPropagationInProgress_.compareAndSet(false, true)) { /* busy wait till free */ }
-    final byte[] res = super.toByteArray();
-    sharedPropagationInProgress_.set(false);
-    return res;
+    holdShared();
+    try {
+      return super.toByteArray();
+    } finally {
+      releaseShared();
+    }
   }
 
   //UpdatableThetaSketch overrides
 
+  /**
+   * {@inheritDoc}
+   * Waits until no propagation is in progress, so the count and the entries come from the same state.
+   */
+  @Override
+  public CompactThetaSketch compact(final boolean dstOrdered, final MemorySegment dstWSeg) {
+    holdShared();
+    try {
+      return super.compact(dstOrdered, dstWSeg);
+    } finally {
+      releaseShared();
+    }
+  }
+
+  /**
+   * {@inheritDoc}
+   * Waits until no propagation is in progress, so the count and the entries come from the same state.
+   */
+  @Override
+  public CompactThetaSketch compactTrimmed(final boolean dstOrdered, final MemorySegment dstWSeg) {
+    holdShared();
+    try {
+      return super.compactTrimmed(dstOrdered, dstWSeg);
+    } finally {
+      releaseShared();
+    }
+  }
+
   @Override
   public UpdatableThetaSketch rebuild() {
-    super.rebuild();
-    updateEstimationSnapshot();
+    holdShared();
+    try {
+      super.rebuild();
+      updateEstimationSnapshot();
+    } finally {
+      releaseShared();
+    }
     return this;
   }
 
@@ -136,10 +173,15 @@ final class ConcurrentHeapQuickSelectSketch extends HeapQuickSelectSketch
    */
   @Override
   public void reset() {
-    advanceEpoch();
-    super.reset();
-    volatileThetaLong_ = Long.MAX_VALUE;
-    volatileEstimate_ = 0;
+    holdShared();
+    try {
+      advanceEpoch();
+      super.reset();
+      volatileThetaLong_ = Long.MAX_VALUE;
+      volatileEstimate_ = 0;
+    } finally {
+      releaseShared();
+    }
   }
 
   @Override
@@ -158,17 +200,23 @@ final class ConcurrentHeapQuickSelectSketch extends HeapQuickSelectSketch
 
   @Override
   public boolean startEagerPropagation() {
-    while (!sharedPropagationInProgress_.compareAndSet(false, true)) { /* busy wait till free */ }
+    holdShared();
     return (!isEstimationMode());// no eager propagation is allowed in estimation mode
   }
 
   @Override
-  public void endPropagation(final AtomicBoolean localPropagationInProgress, final boolean isEager) {
+  public void startBackgroundPropagation() {
+    holdShared();
+  }
+
+  @Override
+  public void endPropagation(final AtomicBoolean localPropagationInProgress,
+      final boolean releaseSharedFlag) {
     //update volatile theta, uniques estimate and propagation flag
     updateVolatileTheta();
     updateEstimationSnapshot();
-    if (isEager) {
-      sharedPropagationInProgress_.set(false);
+    if (releaseSharedFlag) {
+      releaseShared();
     }
     if (localPropagationInProgress != null) {
       localPropagationInProgress.set(false); //clear local propagation flag
@@ -181,14 +229,16 @@ final class ConcurrentHeapQuickSelectSketch extends HeapQuickSelectSketch
   }
 
   @Override
-  public void awaitBgPropagationTermination() {
+  public void awaitBgPropagation() {
+    //The executor runs its tasks in order on one thread, so once this empty task has run,
+    //every propagation submitted before it has finished. The executor may be shared with other
+    //shared sketches, so it must not be shut down here.
     try {
-      executorService_.shutdown();
-      while (!executorService_.awaitTermination(1, TimeUnit.MILLISECONDS)) {
-        Thread.sleep(1);
-      }
+      executorService_.submit(() -> { }).get();
     } catch (final InterruptedException e) {
-      e.printStackTrace();
+      Thread.currentThread().interrupt();
+    } catch (final ExecutionException e) {
+      throw new SketchesStateException("Background propagation service failed: " + e.getCause());
     }
   }
 
@@ -245,22 +295,27 @@ final class ConcurrentHeapQuickSelectSketch extends HeapQuickSelectSketch
   //Restricted
 
   /**
-   * Advances the epoch while there is no background propagation
-   * This ensures a propagation invoked before the reset cannot affect the sketch after the reset
-   * is completed.
+   * Waits until no other thread holds the shared sketch, then holds it.
+   * Propagation, compact(), compactTrimmed(), toByteArray() and rebuild() all hold it.
+   */
+  private void holdShared() {
+    while (!sharedPropagationInProgress_.compareAndSet(false, true)) { /* busy wait till free */ }
+  }
+
+  private void releaseShared() {
+    sharedPropagationInProgress_.set(false);
+  }
+
+  /**
+   * Advances the epoch, so a propagation invoked before a reset cannot affect the sketch after it.
    */
   @SuppressFBWarnings(value = {"VO_VOLATILE_INCREMENT", "AT_NONATOMIC_OPERATIONS_ON_SHARED_VARIABLE"},
       justification = "Likely False Positive, Fix Later")
   private void advanceEpoch() {
-    awaitBgPropagationTermination();
-    startEagerPropagation();
-    ConcurrentPropagationService.resetExecutorService(Thread.currentThread().threadId());
-    // this increment of a volatile field is done within the scope of the propagation
-    // synchronization and hence is done by a single thread
-    // Ignore the SpotBugs warnings
+    // Called only while this thread holds the shared sketch, so no propagation runs concurrently.
+    // Background jobs submitted before this point check the epoch once they hold the shared
+    // sketch, and drop their data. Ignore the SpotBugs warnings.
     epoch_++;
-    endPropagation(null, true);
-    initBgPropagationService();
   }
 
 }

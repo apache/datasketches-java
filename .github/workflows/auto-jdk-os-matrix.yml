@@ -9,9 +9,13 @@ on:
     branches: [ 'main', '[0-9]+.[0-9]+.[Xx]', 'v[0-9]+.[0-9]+.[Xx]']
   workflow_dispatch:
 
+# a new push to a pull request cancels that pull request's runs still in progress;
+# runs on other branches (pushes, manual runs) are never cancelled
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # a pull request shares one group; any other run gets a group of its own,
+  # since a group also lets only one run wait, which would drop runs on the default branch
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
