@@ -37,6 +37,8 @@ import org.testng.annotations.Test;
  * Reads the shared sketch of a concurrent pair while local sketches propagate into it.
  * Each read must see the shared sketch between propagations: a compact image whose count matches
  * its entries, with no duplicate entries and no entry at or above theta.
+ * Also checks that reset() of one shared sketch leaves the propagation service working for the
+ * other shared sketches that use it.
  */
 public class ConcurrentSharedReadWhilePropagatingTest {
   private static final int LG_K = 10;
@@ -55,6 +57,29 @@ public class ConcurrentSharedReadWhilePropagatingTest {
     final UpdatableThetaSketchBuilder bldr = UpdatableThetaSketch.builder().setLogNominalEntries(LG_K);
     final MemorySegment wseg = MemorySegment.ofArray(new byte[ThetaSketch.getMaxUpdateSketchBytes(1 << LG_K)]);
     checkReadsWhilePropagating(bldr, bldr.buildShared(wseg));
+  }
+
+  @Test
+  public void resetOfOneSharedSketchLeavesOthersPropagating() {
+    final UpdatableThetaSketchBuilder bldr = UpdatableThetaSketch.builder().setLogNominalEntries(LG_K);
+    //Built on the same thread, so both use the same background propagation executor.
+    final UpdatableThetaSketch shared1 = bldr.buildShared();
+    final UpdatableThetaSketch shared2 = bldr.buildShared();
+    final UpdatableThetaSketch local1 = bldr.buildLocal(shared1);
+    final UpdatableThetaSketch local2 = bldr.buildLocal(shared2);
+    final int n = 100_000; //well past the exact limit, so propagation runs in the background
+
+    for (int i = 0; i < n; i++) { local1.update(i); }
+    shared1.reset();
+    local1.reset();
+    for (int i = 0; i < n; i++) {
+      local1.update(i);
+      local2.update(i);
+    }
+    waitForBgPropagationToComplete(shared1);
+    waitForBgPropagationToComplete(shared2);
+    assertEquals(shared1.getEstimate(), n, n * 0.1);
+    assertEquals(shared2.getEstimate(), n, n * 0.1);
   }
 
   private static void checkReadsWhilePropagating(final UpdatableThetaSketchBuilder bldr,
@@ -102,7 +127,7 @@ public class ConcurrentSharedReadWhilePropagatingTest {
     for (int w = 0; w < WRITERS; w++) { threads.get(w).join(120_000); }
     writing.set(false);
     for (int r = WRITERS; r < threads.size(); r++) { threads.get(r).join(120_000); }
-    waitForBgPropagationToComplete(shared); //also restarts the shared propagation service
+    waitForBgPropagationToComplete(shared);
 
     assertEquals(writersDone.get(), WRITERS, "writers that finished");
     assertTrue(reads.get() > 0, "no reads ran");

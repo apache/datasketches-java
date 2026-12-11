@@ -56,11 +56,6 @@ final class ConcurrentPropagationService {
     return getInstance().initExecutorService((int) id % NUM_POOL_THREADS);
   }
 
-  @SuppressWarnings("static-access")
-  public static ExecutorService resetExecutorService(final long id) {
-    return getInstance().propagationExecutorService[(int) id % NUM_POOL_THREADS] = null;
-  }
-
   @SuppressWarnings("static-method")
   private ExecutorService initExecutorService(final int i) {
     if (propagationExecutorService[i] == null) {

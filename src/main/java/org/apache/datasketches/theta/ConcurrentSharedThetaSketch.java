@@ -79,9 +79,10 @@ interface ConcurrentSharedThetaSketch extends MemorySegmentStatus {
   long getVolatileTheta();
 
   /**
-   * Awaits termination of background (lazy) propagation tasks
+   * Waits until every background (lazy) propagation task submitted so far has finished.
+   * The propagation service stays available for later propagations.
    */
-  void awaitBgPropagationTermination();
+  void awaitBgPropagation();
 
   /**
    * Init background (lazy) propagation service

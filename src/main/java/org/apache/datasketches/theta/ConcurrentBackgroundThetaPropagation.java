@@ -69,17 +69,18 @@ final class ConcurrentBackgroundThetaPropagation implements Runnable {
    */
   @Override
   public void run() {
-    // 1) validate propagation is executed at the context of the right epoch, otherwise abort
+    // Hold the shared sketch for the whole job, so readers and reset() never see it part way
+    // through an update or a rebuild.
+    sharedThetaSketch.startBackgroundPropagation();
+    // 1) validate propagation is executed at the context of the right epoch, otherwise abort.
+    // This is checked while holding the shared sketch, so a reset() cannot run in between.
     if (!sharedThetaSketch.validateEpoch(epoch)) {
-      // invalid epoch - should not propagate
-      sharedThetaSketch.endPropagation(null, false);
+      // invalid epoch - should not propagate; do not change the local flag
+      sharedThetaSketch.endPropagation(null, true);
       return;
     }
-
-    // 2) handle propagation: either of a single hash or of a sketch.
-    // Hold the shared sketch, so readers never see it part way through an update or a rebuild.
-    sharedThetaSketch.startBackgroundPropagation();
     try {
+      // 2) handle propagation: either of a single hash or of a sketch
       propagateData();
     } finally {
       // 3) complete propagation: release the shared sketch and ping local buffer

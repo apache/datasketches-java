@@ -736,9 +736,7 @@ public class ConcurrentHeapQuickSelectSketchTest {
       e.printStackTrace();
     }
     final ConcurrentSharedThetaSketch csts = (ConcurrentSharedThetaSketch)shared;
-    csts.awaitBgPropagationTermination();
-    ConcurrentPropagationService.resetExecutorService(Thread.currentThread().threadId());
-    csts.initBgPropagationService();
+    csts.awaitBgPropagation();
   }
 
 }
