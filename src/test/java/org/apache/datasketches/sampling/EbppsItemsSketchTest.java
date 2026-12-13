@@ -440,4 +440,25 @@ public class EbppsItemsSketchTest {
       assertTrue(a.getC() <= (k * (1 + 1e-12)), "C = " + a.getC() + " > k = " + k);
     }
   }
+
+  @Test
+  public void updateWithWeightsNearTopOfDoubleRange() {
+    // 1 / weight loses precision for these weights, so rho * weight can round to just above 1.0
+    for (final double wt : new double[] {5.5e307, 1.1e308, 1.7e308}) {
+      final EbppsItemsSketch<Integer> sk = new EbppsItemsSketch<>(10);
+      sk.update(1, wt);
+      assertEquals(sk.getN(), 1);
+      assertEquals(sk.getC(), 1.0);
+      assertEquals(sk.getResult().size(), 1);
+    }
+
+    // a heavier second item downsamples the first one to half an item
+    final EbppsItemsSketch<Integer> sk = new EbppsItemsSketch<>(10);
+    sk.update(1, 5.5e307);
+    sk.update(2, 1.1e308);
+    assertEquals(sk.getN(), 2);
+    assertEquals(sk.getC(), 1.5, EPS);
+    // the heavier item is always kept
+    assertTrue(sk.getResult().contains(2));
+  }
 }

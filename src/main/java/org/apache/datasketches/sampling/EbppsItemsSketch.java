@@ -235,7 +235,9 @@ public final class EbppsItemsSketch<T> {
       sample_.downsample((newRho / rho_));
     }
 
-    tmp_.replaceContent(item, newRho * weight);
+    // For weights near the top of the double range, 1 / weight loses precision,
+    // so this can round to just above 1.0. Clamp it as in merge().
+    tmp_.replaceContent(item, Math.min(1.0, newRho * weight));
     sample_.merge(tmp_);
 
     cumulativeWt_ = newCumWt;
