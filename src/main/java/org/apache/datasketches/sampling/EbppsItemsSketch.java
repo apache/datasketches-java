@@ -317,7 +317,9 @@ public final class EbppsItemsSketch<T> {
           sample_.downsample(newRho / rho_);
         }
 
-        tmp_.replaceContent(item, newRho * avgWt);
+        // Merging the smaller sketch into the larger keeps this at most 1.0 in exact arithmetic,
+        // but rounding can put it one ulp above, so clamp it.
+        tmp_.replaceContent(item, Math.min(1.0, newRho * avgWt));
         sample_.merge(tmp_);
 
         cumulativeWt_ = newCumWt;
@@ -335,7 +337,8 @@ public final class EbppsItemsSketch<T> {
         sample_.downsample(newRho / rho_);
       }
 
-      tmp_.replaceContent(other.sample_.getPartialItem(), newRho * otherCFrac * avgWt);
+      // clamped for the same reason as the full items above
+      tmp_.replaceContent(other.sample_.getPartialItem(), Math.min(1.0, newRho * otherCFrac * avgWt));
       sample_.merge(tmp_);
 
       // cumulativeWt_ will be assigned momentarily

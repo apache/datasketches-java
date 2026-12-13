@@ -397,4 +397,47 @@ public class EbppsItemsSketchTest {
     assertEquals(sk.getCumulativeWeight(), ref.getCumulativeWeight(), EPS);
     assertEquals(sk.getC(), ref.getC(), EPS);
   }
+
+  @Test
+  public void mergeWhereRoundingPutsThetaAboveOne() {
+    // In exact arithmetic each merged item's theta is 1.0 here; in doubles it rounds to 1.0000000000000002.
+    final EbppsItemsSketch<String> a = new EbppsItemsSketch<>(5);
+    final EbppsItemsSketch<String> b = new EbppsItemsSketch<>(5);
+    for (int i = 0; i < 3; ++i) {
+      a.update("a" + i, 0.1);
+      b.update("b" + i, 0.1);
+    }
+    a.merge(b);
+    assertEquals(a.getN(), 6);
+    assertEquals(a.getCumulativeWeight(), 0.6, EPS);
+    assertEquals(a.getC(), 5.0, EPS);
+  }
+
+  @Test
+  public void randomMergesDoNotThrow() {
+    final java.util.Random rand = new java.util.Random(1);
+    for (int t = 0; t < 2000; ++t) {
+      final int k = 1 + rand.nextInt(50);
+      final EbppsItemsSketch<Integer> a = new EbppsItemsSketch<>(k);
+      final EbppsItemsSketch<Integer> b = new EbppsItemsSketch<>(k);
+      final int nA = 1 + rand.nextInt(200);
+      final int nB = 1 + rand.nextInt(200);
+      double totalWt = 0.0;
+      for (int i = 0; i < nA; ++i) {
+        final double wt = 0.001 + (rand.nextDouble() * 1000);
+        a.update(i, wt);
+        totalWt += wt;
+      }
+      for (int i = 0; i < nB; ++i) {
+        final double wt = 0.001 + (rand.nextDouble() * 1000);
+        b.update(-i - 1, wt);
+        totalWt += wt;
+      }
+      a.merge(b);
+      assertEquals(a.getN(), nA + nB);
+      assertEquals(a.getCumulativeWeight(), totalWt, totalWt * EPS);
+      // C is a sum of many scaled terms, so allow a relative rounding error
+      assertTrue(a.getC() <= (k * (1 + 1e-12)), "C = " + a.getC() + " > k = " + k);
+    }
+  }
 }
