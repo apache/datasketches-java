@@ -23,6 +23,7 @@ import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.fail;
 
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
@@ -460,5 +461,93 @@ public class EbppsItemsSketchTest {
     assertEquals(sk.getC(), 1.5, EPS);
     // the heavier item is always kept
     assertTrue(sk.getResult().contains(2));
+  }
+
+  @Test
+  public void updateRejectsInfiniteCumulativeWeight() {
+    final EbppsItemsSketch<Integer> sk = new EbppsItemsSketch<>(10);
+    for (int i = 0; i < 17; i++) { sk.update(i, 1e307); }
+    final double cumWt = sk.getCumulativeWeight();
+    final double c = sk.getC();
+
+    try {
+      sk.update(17, 1e307); // the cumulative weight would be 1.8e308
+      fail();
+    } catch (final SketchesArgumentException e) {
+      // expected
+    }
+
+    // the sketch is unchanged and still usable
+    assertEquals(sk.getN(), 17);
+    assertEquals(sk.getCumulativeWeight(), cumWt);
+    assertEquals(sk.getC(), c);
+    assertEquals(sk.getResult().size(), 10);
+    sk.update(17, 1.0);
+    assertEquals(sk.getN(), 18);
+  }
+
+  @Test
+  public void mergeRejectsInfiniteCumulativeWeight() {
+    final EbppsItemsSketch<Integer> sk1 = new EbppsItemsSketch<>(10);
+    final EbppsItemsSketch<Integer> sk2 = new EbppsItemsSketch<>(5);
+    for (int i = 0; i < 12; i++) { sk1.update(i, 1e307); }
+    for (int i = 0; i < 9; i++) { sk2.update(100 + i, 1e307); }
+
+    // in both directions, so both the in-place and the swapped merge are covered
+    for (final boolean swap : new boolean[] {false, true}) {
+      final EbppsItemsSketch<Integer> target = swap ? sk2 : sk1;
+      final EbppsItemsSketch<Integer> source = swap ? sk1 : sk2;
+      final int k = target.getK();
+      final long n = target.getN();
+      final double cumWt = target.getCumulativeWeight();
+      final double c = target.getC();
+      try {
+        target.merge(source);
+        fail();
+      } catch (final SketchesArgumentException e) {
+        // expected
+      }
+      assertEquals(target.getK(), k);
+      assertEquals(target.getN(), n);
+      assertEquals(target.getCumulativeWeight(), cumWt);
+      assertEquals(target.getC(), c);
+    }
+  }
+
+  @Test
+  public void mergeWithCumulativeWeightAtMaximum() {
+    // the total is exactly Double.MAX_VALUE, which is finite, but adding the items one at a time
+    // can round past it
+    final double wt = Double.MAX_VALUE / 4;
+    final EbppsItemsSketch<Integer> sk1 = new EbppsItemsSketch<>(1);
+    final EbppsItemsSketch<Integer> sk2 = new EbppsItemsSketch<>(1);
+    sk1.update(1, wt);
+    sk1.update(2, wt);
+    sk2.update(3, wt);
+    sk2.update(4, wt);
+    sk1.merge(sk2);
+
+    assertEquals(sk1.getN(), 4);
+    assertEquals(sk1.getCumulativeWeight(), Double.MAX_VALUE);
+    assertEquals(sk1.getC(), 1.0, EPS);
+    assertEquals(sk1.getResult().size(), 1);
+  }
+
+  @Test
+  public void mergeWithCumulativeWeightNearMaximum() {
+    // a finite total near Double.MAX_VALUE whose running total inside the merge can round past it
+    final double max = Double.MAX_VALUE;
+    final EbppsItemsSketch<Integer> sk1 = new EbppsItemsSketch<>(2);
+    final EbppsItemsSketch<Integer> sk2 = new EbppsItemsSketch<>(2);
+    sk1.update(1, (max / 10) * 9);
+    for (int i = 2; i <= 4; i++) { sk2.update(i, max / 10 / 3); }
+    final double total = sk1.getCumulativeWeight() + sk2.getCumulativeWeight();
+    sk1.merge(sk2);
+
+    assertEquals(sk1.getN(), 4);
+    assertEquals(sk1.getCumulativeWeight(), total);
+    assertEquals(sk1.getC(), total / ((max / 10) * 9), EPS);
+    // the heavy item has theta 1.0, so it is always kept
+    assertTrue(sk1.getResult().contains(1));
   }
 }

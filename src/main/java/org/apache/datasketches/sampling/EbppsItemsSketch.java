@@ -217,6 +217,8 @@ public final class EbppsItemsSketch<T> {
    * Updates this sketch with the given data item with the given weight.
    * @param item an item from a stream of items
    * @param weight the weight of the item
+   * @throws SketchesArgumentException if the weight is negative, NaN or infinite, or if adding it
+   * would make the cumulative weight of this sketch infinite. The sketch is unchanged in either case.
    */
   public void update(final T item, final double weight) {
     if ((weight < 0.0) || Double.isNaN(weight) || Double.isInfinite(weight)) {
@@ -228,6 +230,7 @@ public final class EbppsItemsSketch<T> {
     }
 
     final double newCumWt = cumulativeWt_ + weight;
+    checkCumulativeWeight(newCumWt);
     final double newWtMax = Math.max(wtMax_, weight);
     final double newRho = Math.min(1.0 / newWtMax, k_ / newCumWt);
 
@@ -269,10 +272,13 @@ public final class EbppsItemsSketch<T> {
   /**
    * Merges the provided sketch into the current one.
    * @param other the sketch to merge into the current object
+   * @throws SketchesArgumentException if the merged cumulative weight would be infinite.
+   * This sketch is unchanged in that case.
    */
   public void merge(final EbppsItemsSketch<T> other) {
-    if (other.getCumulativeWeight() == 0.0) { /* do nothing */ }
-    else if (other.getCumulativeWeight() > cumulativeWt_) {
+    if (other.getCumulativeWeight() == 0.0) { return; }
+    checkCumulativeWeight(cumulativeWt_ + other.getCumulativeWeight());
+    if (other.getCumulativeWeight() > cumulativeWt_) {
       // need to swap this with other
       // make a copy of other, merge into it, and take the result
       final EbppsItemsSketch<T> copy = new EbppsItemsSketch<>(other);
@@ -285,6 +291,14 @@ public final class EbppsItemsSketch<T> {
       sample_ = copy.sample_;
     } else {
       internalMerge(other);
+    }
+  }
+
+  // internalMerge() caps each intermediate cumulative weight at the final one, so checking
+  // the final one is enough.
+  private static void checkCumulativeWeight(final double newCumWt) {
+    if (Double.isInfinite(newCumWt)) {
+      throw new SketchesArgumentException("The cumulative weight would exceed the largest finite double");
     }
   }
 
@@ -312,7 +326,9 @@ public final class EbppsItemsSketch<T> {
     if (items != null) {
       for (final T item : items) {
         // newWtMax is pre-computed
-        final double newCumWt = cumulativeWt_ + avgWt;
+        // In exact arithmetic newCumWt never exceeds finalCumWt, but rounding can push it
+        // above, and near the top of the double range above it can be infinite.
+        final double newCumWt = Math.min(cumulativeWt_ + avgWt, finalCumWt);
         final double newRho = Math.min(1.0 / newWtMax, k_ / newCumWt);
 
         if (cumulativeWt_ > 0.0) {
@@ -332,7 +348,7 @@ public final class EbppsItemsSketch<T> {
     // insert partial item with weight scaled by the fractional part of C
     if (other.sample_.hasPartialItem()) {
       final double otherCFrac = other.getC() % 1;
-      final double newCumWt = cumulativeWt_ + (otherCFrac * avgWt);
+      final double newCumWt = Math.min(cumulativeWt_ + (otherCFrac * avgWt), finalCumWt);
       final double newRho = Math.min(1.0 / newWtMax, k_ / newCumWt);
 
       if (cumulativeWt_ > 0.0) {
