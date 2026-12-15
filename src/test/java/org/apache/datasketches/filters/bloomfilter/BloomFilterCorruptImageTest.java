@@ -19,6 +19,7 @@
 
 package org.apache.datasketches.filters.bloomfilter;
 
+import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
@@ -63,5 +64,51 @@ public class BloomFilterCorruptImageTest {
     final BloomFilter empty2 = BloomFilter.heapify(MemorySegment.ofArray(BloomFilterBuilder.createBySize(1000, 3, 123L).toByteArray()));
     empty2.invert();
     assertTrue(empty2.query(2L));
+  }
+
+  @Test
+  public void checkEmptyImageDoesNotAllocate() {
+    // an empty image stores only the size, so a large size costs nothing until the first update
+    final byte[] bytes = BloomFilterBuilder.createBySize(1000, 3, 123L).toByteArray();
+    ByteArrayUtil.putIntLE(bytes, NUM_LONGS_INT, Integer.MAX_VALUE);
+    final BloomFilter[] holder = new BloomFilter[1];
+    final long allocated = AllocationTracker.allocatedBytes(() -> {
+      final BloomFilter bf = BloomFilter.heapify(MemorySegment.ofArray(bytes));
+      bf.query(12345L);
+      bf.toByteArray();
+      holder[0] = bf;
+    });
+    assertTrue(allocated < (1 << 20), "allocated " + allocated);
+
+    final BloomFilter bf = holder[0];
+    assertTrue(bf.isEmpty());
+    assertEquals(bf.getCapacity(), (long) Integer.MAX_VALUE * Long.SIZE);
+    assertEquals(bf.getBitsUsed(), 0);
+    assertFalse(bf.query(12345L));
+    assertEquals(bf.toByteArray(), bytes);
+  }
+
+  @Test
+  public void checkEmptyIntersectAndDifference() {
+    final BloomFilter full = BloomFilterBuilder.createBySize(1000, 3, 123L);
+    full.update(1L);
+    final byte[] emptyBytes = BloomFilterBuilder.createBySize(1000, 3, 123L).toByteArray();
+
+    final BloomFilter a = BloomFilter.heapify(MemorySegment.ofArray(emptyBytes));
+    a.intersect(full);
+    assertTrue(a.isEmpty());
+    a.difference(full);
+    assertTrue(a.isEmpty());
+
+    final BloomFilter b = BloomFilter.heapify(MemorySegment.ofArray(full.toByteArray()));
+    b.intersect(BloomFilter.heapify(MemorySegment.ofArray(emptyBytes)));
+    assertTrue(b.isEmpty());
+
+    final BloomFilter c = BloomFilter.heapify(MemorySegment.ofArray(full.toByteArray()));
+    c.difference(BloomFilter.heapify(MemorySegment.ofArray(emptyBytes)));
+    assertTrue(c.query(1L));
+    c.union(BloomFilter.heapify(MemorySegment.ofArray(emptyBytes)));
+    assertTrue(c.query(1L));
+    assertEquals(c.getBitsUsed(), full.getBitsUsed());
   }
 }

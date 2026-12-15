@@ -61,7 +61,8 @@ public class CountMinSketch {
   private final int numBuckets_;
   private final long seed_;
   private final long[] hashSeeds_;
-  private final long[] sketchArray_;
+  private final int sketchArraySize_;
+  private long[] sketchArray_; // null until the first update or merge, so an empty sketch costs no memory
   private long totalWeight_;
 
   // Thread-local MemorySegment to avoid allocations in hot paths with explicit endianness control
@@ -155,7 +156,8 @@ public class CountMinSketch {
     numBuckets_ = numBuckets;
     seed_ = seed;
     hashSeeds_ = new long[numHashes];
-    sketchArray_ = new long[(int) totalSize];
+    sketchArraySize_ = (int) totalSize;
+    sketchArray_ = null;
     totalWeight_ = 0;
 
     if (serialVersion == SERIAL_VERSION_1) {
@@ -327,10 +329,17 @@ public class CountMinSketch {
     updateLocations(getHashes(item), weight);
   }
 
+  // allocates the sketch array on first use
+  private long[] sketchArray() {
+    if (sketchArray_ == null) { sketchArray_ = new long[sketchArraySize_]; }
+    return sketchArray_;
+  }
+
   private void updateLocations(final long[] hashLocations, final long weight) {
+    final long[] sketchArray = sketchArray();
     totalWeight_ += weight > 0 ? weight : -weight;
     for (final long h : hashLocations) {
-      sketchArray_[(int) h] += weight;
+      sketchArray[(int) h] += weight;
     }
   }
 
@@ -370,6 +379,7 @@ public class CountMinSketch {
   }
 
   private long estimateAt(final long[] hashLocations) {
+    if (sketchArray_ == null) { return 0; }
     long res = sketchArray_[(int) hashLocations[0]];
     // Start from index 1 to avoid processing first element twice
     for (int i = 1; i < hashLocations.length; i++) {
@@ -467,8 +477,11 @@ public class CountMinSketch {
           + serialVersion_ + " and " + other.serialVersion_);
     }
 
-    for (int i = 0; i < sketchArray_.length; i++) {
-      sketchArray_[i] += other.sketchArray_[i];
+    if (other.sketchArray_ == null) { return; } // other is empty
+
+    final long[] sketchArray = sketchArray();
+    for (int i = 0; i < sketchArraySize_; i++) {
+      sketchArray[i] += other.sketchArray_[i];
     }
 
     totalWeight_ += other.getTotalWeight_();
@@ -482,7 +495,7 @@ public class CountMinSketch {
     if (isEmpty()) {
       return preambleBytes;
     }
-    return preambleBytes + Long.BYTES + (sketchArray_.length * Long.BYTES);
+    return preambleBytes + Long.BYTES + (sketchArraySize_ * Long.BYTES);
   }
 
   /**
@@ -519,7 +532,7 @@ public class CountMinSketch {
 
     posSeg.setLong(totalWeight_);
 
-    for (final long w: sketchArray_) {
+    for (final long w: sketchArray()) {
       posSeg.setLong(w);
     }
 
@@ -581,8 +594,9 @@ public class CountMinSketch {
     final long w = posSeg.getLong();
     cms.totalWeight_ = w;
 
-    for (int i = 0; i < cms.sketchArray_.length; i++) {
-      cms.sketchArray_[i] = posSeg.getLong();
+    final long[] sketchArray = cms.sketchArray();
+    for (int i = 0; i < sketchArray.length; i++) {
+      sketchArray[i] = posSeg.getLong();
     }
 
     return cms;
