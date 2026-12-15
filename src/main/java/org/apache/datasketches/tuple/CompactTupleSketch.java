@@ -46,6 +46,7 @@ import java.lang.reflect.Array;
 import org.apache.datasketches.common.ByteArrayUtil;
 import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.SketchesArgumentException;
+import org.apache.datasketches.thetacommon.HashOperations;
 
 /**
  * CompactTupleSketches are never created directly. They are created as a result of
@@ -229,6 +230,11 @@ public final class CompactTupleSketch<S extends Summary> extends TupleSketch<S> 
       }
       ordered_ = (count <= 1) || ((flags & (1 << Flags.IS_ORDERED.ordinal())) > 0);
     }
+    if (thetaLong_ <= 0) {
+      throw new SketchesArgumentException("Possible corruption: theta must be greater than 0, thetaLong: "
+          + thetaLong_);
+    }
+    HashOperations.checkCompactHashes(hashArr_, hashArr_.length, thetaLong_, ordered_);
   }
 
   // The MASK selects which bits of the first 8 bytes of an empty image are examined.
