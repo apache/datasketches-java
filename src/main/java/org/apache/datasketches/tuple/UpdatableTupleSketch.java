@@ -26,7 +26,7 @@ import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 
 import org.apache.datasketches.common.SketchesStateException;
-import org.apache.datasketches.hash.ItemHash;
+import org.apache.datasketches.hash.UpdateHash;
 
 /**
  * An extension of QuickSelectSketch&lt;S&gt;, which can be updated with many types of keys.
@@ -149,7 +149,7 @@ public class UpdatableTupleSketch<U, S extends UpdatableSummary<U>> extends Quic
    * @param value The given U value
    */
   public void update(final long key, final U value) {
-    update(ItemHash.of(key, seed_), value);
+    update(UpdateHash.of(key, seed_), value);
   }
 
   /**
@@ -160,7 +160,7 @@ public class UpdatableTupleSketch<U, S extends UpdatableSummary<U>> extends Quic
    * @param value The given U value
    */
   public void update(final double key, final U value) {
-    update(ItemHash.of(key, seed_), value);
+    update(UpdateHash.of(key, seed_), value);
   }
 
   /**
@@ -171,7 +171,7 @@ public class UpdatableTupleSketch<U, S extends UpdatableSummary<U>> extends Quic
    * @param value The given U value
    */
   public void update(final String key, final U value) {
-    update(ItemHash.of(key, seed_), value);
+    update(UpdateHash.of(key, seed_), value);
   }
 
   /**
@@ -182,7 +182,7 @@ public class UpdatableTupleSketch<U, S extends UpdatableSummary<U>> extends Quic
    * @param value The given U value
    */
   public void update(final byte[] key, final U value) {
-    update(ItemHash.of(key, seed_), value);
+    update(UpdateHash.of(key, seed_), value);
   }
 
   /**
@@ -193,7 +193,7 @@ public class UpdatableTupleSketch<U, S extends UpdatableSummary<U>> extends Quic
    * @param value The given U value
    */
   public void update(final ByteBuffer buffer, final U value) {
-    update(ItemHash.of(buffer, seed_), value);
+    update(UpdateHash.of(buffer, seed_), value);
   }
 
   /**
@@ -204,7 +204,7 @@ public class UpdatableTupleSketch<U, S extends UpdatableSummary<U>> extends Quic
    * @param value The given U value
    */
   public void update(final int[] key, final U value) {
-    update(ItemHash.of(key, seed_), value);
+    update(UpdateHash.of(key, seed_), value);
   }
 
   /**
@@ -215,18 +215,18 @@ public class UpdatableTupleSketch<U, S extends UpdatableSummary<U>> extends Quic
    * @param value The given U value
    */
   public void update(final long[] key, final U value) {
-    update(ItemHash.of(key, seed_), value);
+    update(UpdateHash.of(key, seed_), value);
   }
 
   /**
-   * Present this sketch with a precomputed item hash, as if updating with the item itself.
+   * Present this sketch with a precomputed update hash, as if updating with the item itself.
    * A null hash is ignored.
    *
-   * @param hash the item hash, computed with this sketch's seed
+   * @param hash the update hash, computed with this sketch's seed
    * @param value the given U value
    * @throws org.apache.datasketches.common.SketchesArgumentException if the hash was computed with a different seed
    */
-  public void update(final ItemHash hash, final U value) {
+  public void update(final UpdateHash hash, final U value) {
     if (hash == null) { return; }
     hash.checkSeed(seed_);
     insertOrIgnore(hash.h0() >>> 1, value);

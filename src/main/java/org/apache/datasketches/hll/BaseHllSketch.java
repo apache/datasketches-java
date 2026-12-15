@@ -30,7 +30,7 @@ import java.nio.ByteBuffer;
 
 import org.apache.datasketches.common.MemorySegmentStatus;
 import org.apache.datasketches.common.Util;
-import org.apache.datasketches.hash.ItemHash;
+import org.apache.datasketches.hash.UpdateHash;
 
 /**
  * Although this class is package-private, it provides a single place to define and document
@@ -302,7 +302,7 @@ abstract class BaseHllSketch implements MemorySegmentStatus {
    * @param datum The given long datum.
    */
   public void update(final long datum) {
-    update(ItemHash.of(datum, Util.DEFAULT_UPDATE_SEED));
+    update(UpdateHash.of(datum, Util.DEFAULT_UPDATE_SEED));
   }
 
   /**
@@ -315,7 +315,7 @@ abstract class BaseHllSketch implements MemorySegmentStatus {
    * @param datum The given double datum.
    */
   public void update(final double datum) {
-    update(ItemHash.of(datum, Util.DEFAULT_UPDATE_SEED));
+    update(UpdateHash.of(datum, Util.DEFAULT_UPDATE_SEED));
   }
 
   /**
@@ -333,7 +333,7 @@ abstract class BaseHllSketch implements MemorySegmentStatus {
    * @param datum The given String.
    */
   public void update(final String datum) {
-    update(ItemHash.of(datum, Util.DEFAULT_UPDATE_SEED));
+    update(UpdateHash.of(datum, Util.DEFAULT_UPDATE_SEED));
   }
 
   /**
@@ -349,7 +349,7 @@ abstract class BaseHllSketch implements MemorySegmentStatus {
    * @param data The given byte buffer.
    */
   public void update(final ByteBuffer data) {
-    update(ItemHash.of(data, Util.DEFAULT_UPDATE_SEED));
+    update(UpdateHash.of(data, Util.DEFAULT_UPDATE_SEED));
   }
 
   /**
@@ -359,7 +359,7 @@ abstract class BaseHllSketch implements MemorySegmentStatus {
    * @param data The given byte array.
    */
   public void update(final byte[] data) {
-    update(ItemHash.of(data, Util.DEFAULT_UPDATE_SEED));
+    update(UpdateHash.of(data, Util.DEFAULT_UPDATE_SEED));
   }
 
   /**
@@ -372,7 +372,7 @@ abstract class BaseHllSketch implements MemorySegmentStatus {
    * @param data The given char array.
    */
   public void update(final char[] data) {
-    update(ItemHash.of(data, Util.DEFAULT_UPDATE_SEED));
+    update(UpdateHash.of(data, Util.DEFAULT_UPDATE_SEED));
   }
 
   /**
@@ -382,7 +382,7 @@ abstract class BaseHllSketch implements MemorySegmentStatus {
    * @param data The given int array.
    */
   public void update(final int[] data) {
-    update(ItemHash.of(data, Util.DEFAULT_UPDATE_SEED));
+    update(UpdateHash.of(data, Util.DEFAULT_UPDATE_SEED));
   }
 
   /**
@@ -392,17 +392,17 @@ abstract class BaseHllSketch implements MemorySegmentStatus {
    * @param data The given long array.
    */
   public void update(final long[] data) {
-    update(ItemHash.of(data, Util.DEFAULT_UPDATE_SEED));
+    update(UpdateHash.of(data, Util.DEFAULT_UPDATE_SEED));
   }
 
   /**
-   * Present this sketch with a precomputed item hash, as if updating with the item itself.
+   * Present this sketch with a precomputed update hash, as if updating with the item itself.
    * A null hash is ignored.
    *
-   * @param hash the item hash, computed with the default update seed
+   * @param hash the update hash, computed with the default update seed
    * @throws org.apache.datasketches.common.SketchesArgumentException if the hash was computed with a different seed
    */
-  public void update(final ItemHash hash) {
+  public void update(final UpdateHash hash) {
     if (hash == null) { return; }
     hash.checkSeed(Util.DEFAULT_UPDATE_SEED);
     couponUpdate(coupon(hash.h0(), hash.h1()));

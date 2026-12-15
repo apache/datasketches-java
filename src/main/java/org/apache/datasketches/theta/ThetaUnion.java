@@ -28,6 +28,7 @@ import java.nio.ByteBuffer;
 import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.common.Util;
+import org.apache.datasketches.hash.UpdateHash;
 
 /**
  * Compute the union of two or more theta sketches.
@@ -291,5 +292,14 @@ public abstract class ThetaUnion extends ThetaSetOperation {
    * @param data The given long array.
    */
   public abstract void update(long[] data);
+
+  /**
+   * Update <i>this</i> union with a precomputed update hash, as if updating with the item itself.
+   * A null hash is ignored.
+   *
+   * @param hash the update hash, computed with this union's seed
+   * @throws org.apache.datasketches.common.SketchesArgumentException if the hash was computed with a different seed
+   */
+  public abstract void update(UpdateHash hash);
 
 }

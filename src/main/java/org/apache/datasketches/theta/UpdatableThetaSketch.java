@@ -46,7 +46,7 @@ import org.apache.datasketches.common.MemorySegmentRequest;
 import org.apache.datasketches.common.ResizeFactor;
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.common.Util;
-import org.apache.datasketches.hash.ItemHash;
+import org.apache.datasketches.hash.UpdateHash;
 import org.apache.datasketches.thetacommon.ThetaUtil;
 
 /**
@@ -352,7 +352,7 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
    * <a href="{@docRoot}/resources/dictionary.html#updateReturnState">See Update Return State</a>
    */
   public UpdateReturnState update(final long datum) {
-    return update(ItemHash.of(datum, seed_));
+    return update(UpdateHash.of(datum, seed_));
   }
 
   /**
@@ -367,7 +367,7 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
    * <a href="{@docRoot}/resources/dictionary.html#updateReturnState">See Update Return State</a>
    */
   public UpdateReturnState update(final double datum) {
-    return update(ItemHash.of(datum, seed_));
+    return update(UpdateHash.of(datum, seed_));
   }
 
   /**
@@ -384,7 +384,7 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
    * <a href="{@docRoot}/resources/dictionary.html#updateReturnState">See Update Return State</a>
    */
   public UpdateReturnState update(final String datum) {
-    return update(ItemHash.of(datum, seed_));
+    return update(UpdateHash.of(datum, seed_));
   }
 
   /**
@@ -396,7 +396,7 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
    * <a href="{@docRoot}/resources/dictionary.html#updateReturnState">See Update Return State</a>
    */
   public UpdateReturnState update(final byte[] data) {
-    return update(ItemHash.of(data, seed_));
+    return update(UpdateHash.of(data, seed_));
   }
 
   /**
@@ -408,7 +408,7 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
    * <a href="{@docRoot}/resources/dictionary.html#updateReturnState">See Update Return State</a>
    */
   public UpdateReturnState update(final ByteBuffer buffer) {
-    return update(ItemHash.of(buffer, seed_));
+    return update(UpdateHash.of(buffer, seed_));
   }
 
   /**
@@ -423,7 +423,7 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
    * <a href="{@docRoot}/resources/dictionary.html#updateReturnState">See Update Return State</a>
    */
   public UpdateReturnState update(final char[] data) {
-    return update(ItemHash.of(data, seed_));
+    return update(UpdateHash.of(data, seed_));
   }
 
   /**
@@ -435,7 +435,7 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
    * <a href="{@docRoot}/resources/dictionary.html#updateReturnState">See Update Return State</a>
    */
   public UpdateReturnState update(final int[] data) {
-    return update(ItemHash.of(data, seed_));
+    return update(UpdateHash.of(data, seed_));
   }
 
   /**
@@ -447,19 +447,19 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
    * <a href="{@docRoot}/resources/dictionary.html#updateReturnState">See Update Return State</a>
    */
   public UpdateReturnState update(final long[] data) {
-    return update(ItemHash.of(data, seed_));
+    return update(UpdateHash.of(data, seed_));
   }
 
   /**
-   * Present this sketch with a precomputed item hash, as if updating with the item itself.
+   * Present this sketch with a precomputed update hash, as if updating with the item itself.
    * A null hash is ignored.
    *
-   * @param hash the item hash, computed with this sketch's seed
+   * @param hash the update hash, computed with this sketch's seed
    * @return
    * <a href="{@docRoot}/resources/dictionary.html#updateReturnState">See Update Return State</a>
    * @throws org.apache.datasketches.common.SketchesArgumentException if the hash was computed with a different seed
    */
-  public UpdateReturnState update(final ItemHash hash) {
+  public UpdateReturnState update(final UpdateHash hash) {
     if (hash == null) { return RejectedNullOrEmpty; }
     hash.checkSeed(seed_);
     return hashUpdate(hash.h0() >>> 1);

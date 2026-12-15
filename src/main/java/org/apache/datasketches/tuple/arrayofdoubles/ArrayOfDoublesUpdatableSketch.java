@@ -26,7 +26,7 @@ import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 
 import org.apache.datasketches.common.ResizeFactor;
-import org.apache.datasketches.hash.ItemHash;
+import org.apache.datasketches.hash.UpdateHash;
 import org.apache.datasketches.tuple.Util;
 
 /**
@@ -89,7 +89,7 @@ public abstract class ArrayOfDoublesUpdatableSketch extends ArrayOfDoublesSketch
    * @param values The given values
    */
   public void update(final long key, final double[] values) {
-    update(ItemHash.of(key, seed_), values);
+    update(UpdateHash.of(key, seed_), values);
   }
 
   /**
@@ -100,7 +100,7 @@ public abstract class ArrayOfDoublesUpdatableSketch extends ArrayOfDoublesSketch
    * @param values The given values
    */
   public void update(final double key, final double[] values) {
-    update(ItemHash.of(key, seed_), values);
+    update(UpdateHash.of(key, seed_), values);
   }
 
   /**
@@ -111,7 +111,7 @@ public abstract class ArrayOfDoublesUpdatableSketch extends ArrayOfDoublesSketch
    * @param values The given values
    */
   public void update(final String key, final double[] values) {
-    update(ItemHash.of(key, seed_), values);
+    update(UpdateHash.of(key, seed_), values);
   }
 
   /**
@@ -122,7 +122,7 @@ public abstract class ArrayOfDoublesUpdatableSketch extends ArrayOfDoublesSketch
    * @param values The given values
    */
   public void update(final byte[] key, final double[] values) {
-    update(ItemHash.of(key, seed_), values);
+    update(UpdateHash.of(key, seed_), values);
   }
 
   /**
@@ -133,7 +133,7 @@ public abstract class ArrayOfDoublesUpdatableSketch extends ArrayOfDoublesSketch
    * @param values The given values
    */
   public void update(final ByteBuffer key, final double[] values) {
-    update(ItemHash.of(key, seed_), values);
+    update(UpdateHash.of(key, seed_), values);
   }
 
   /**
@@ -144,7 +144,7 @@ public abstract class ArrayOfDoublesUpdatableSketch extends ArrayOfDoublesSketch
    * @param values The given values
    */
   public void update(final int[] key, final double[] values) {
-    update(ItemHash.of(key, seed_), values);
+    update(UpdateHash.of(key, seed_), values);
   }
 
   /**
@@ -155,18 +155,18 @@ public abstract class ArrayOfDoublesUpdatableSketch extends ArrayOfDoublesSketch
    * @param values The given values
    */
   public void update(final long[] key, final double[] values) {
-    update(ItemHash.of(key, seed_), values);
+    update(UpdateHash.of(key, seed_), values);
   }
 
   /**
-   * Present this sketch with a precomputed item hash, as if updating with the item itself.
+   * Present this sketch with a precomputed update hash, as if updating with the item itself.
    * A null hash is ignored.
    *
-   * @param hash the item hash, computed with this sketch's seed
+   * @param hash the update hash, computed with this sketch's seed
    * @param values the given values
    * @throws org.apache.datasketches.common.SketchesArgumentException if the hash was computed with a different seed
    */
-  public void update(final ItemHash hash, final double[] values) {
+  public void update(final UpdateHash hash, final double[] values) {
     if (hash == null) { return; }
     hash.checkSeed(seed_);
     insertOrIgnore(hash.h0() >>> 1, values);

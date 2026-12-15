@@ -32,6 +32,8 @@ import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.common.Util;
 import org.apache.datasketches.cpc.CpcSketch;
 import org.apache.datasketches.hll.HllSketch;
+import org.apache.datasketches.theta.ThetaSetOperation;
+import org.apache.datasketches.theta.ThetaUnion;
 import org.apache.datasketches.theta.UpdatableThetaSketch;
 import org.apache.datasketches.theta.UpdateReturnState;
 import org.apache.datasketches.tuple.UpdatableTupleSketch;
@@ -42,7 +44,7 @@ import org.apache.datasketches.tuple.arrayofdoubles.ArrayOfDoublesUpdatableSketc
 import org.apache.datasketches.tuple.arrayofdoubles.ArrayOfDoublesUpdatableSketchBuilder;
 import org.testng.annotations.Test;
 
-public class ItemHashTest {
+public class UpdateHashTest {
   private static final long SEED = 12345L;
   private static final int N = 20_000;
 
@@ -56,17 +58,17 @@ public class ItemHashTest {
 
   @Test
   public void canonicalizesDoublesAndSkipsEmptyItems() {
-    assertEquals(ItemHash.of(-0.0, SEED).h0(), ItemHash.of(0.0, SEED).h0());
-    assertEquals(ItemHash.of(Double.longBitsToDouble(0x7ff8_0000_0000_0001L), SEED).h0(), ItemHash.of(Double.NaN, SEED).h0());
-    assertNull(ItemHash.of((String) null, SEED));
-    assertNull(ItemHash.of("", SEED));
-    assertNull(ItemHash.of(new byte[0], SEED));
-    assertNull(ItemHash.of(new char[0], SEED));
-    assertNull(ItemHash.of(new int[0], SEED));
-    assertNull(ItemHash.of(new long[0], SEED));
-    assertNull(ItemHash.of(ByteBuffer.allocate(0), SEED));
-    assertNull(ItemHash.of(MemorySegment.ofArray(new byte[0]), SEED));
-    assertEquals(ItemHash.of(MemorySegment.ofArray("abc".getBytes(UTF_8)), SEED).h0(), ItemHash.of("abc", SEED).h0());
+    assertEquals(UpdateHash.of(-0.0, SEED).h0(), UpdateHash.of(0.0, SEED).h0());
+    assertEquals(UpdateHash.of(Double.longBitsToDouble(0x7ff8_0000_0000_0001L), SEED).h0(), UpdateHash.of(Double.NaN, SEED).h0());
+    assertNull(UpdateHash.of((String) null, SEED));
+    assertNull(UpdateHash.of("", SEED));
+    assertNull(UpdateHash.of(new byte[0], SEED));
+    assertNull(UpdateHash.of(new char[0], SEED));
+    assertNull(UpdateHash.of(new int[0], SEED));
+    assertNull(UpdateHash.of(new long[0], SEED));
+    assertNull(UpdateHash.of(ByteBuffer.allocate(0), SEED));
+    assertNull(UpdateHash.of(MemorySegment.ofArray(new byte[0]), SEED));
+    assertEquals(UpdateHash.of(MemorySegment.ofArray("abc".getBytes(UTF_8)), SEED).h0(), UpdateHash.of("abc", SEED).h0());
   }
 
   @Test
@@ -77,7 +79,18 @@ public class ItemHashTest {
         byItem::update);
     feedHashes(SEED, byHash::update);
     assertEquals(byHash.compact().toByteArray(), byItem.compact().toByteArray());
-    assertEquals(byHash.update((ItemHash) null), UpdateReturnState.RejectedNullOrEmpty);
+    assertEquals(byHash.update((UpdateHash) null), UpdateReturnState.RejectedNullOrEmpty);
+  }
+
+  @Test
+  public void thetaUnionMatchesItemUpdates() {
+    final ThetaUnion byItem = ThetaSetOperation.builder().setNominalEntries(1024).setSeed(SEED).buildUnion();
+    final ThetaUnion byHash = ThetaSetOperation.builder().setNominalEntries(1024).setSeed(SEED).buildUnion();
+    feed(byItem::update, byItem::update, byItem::update, byItem::update, byItem::update, byItem::update, byItem::update,
+        byItem::update);
+    feedHashes(SEED, byHash::update);
+    byHash.update((UpdateHash) null);
+    assertEquals(byHash.getResult().toByteArray(), byItem.getResult().toByteArray());
   }
 
   @Test
@@ -137,7 +150,7 @@ public class ItemHashTest {
     final HllSketch hllRef = new HllSketch(11);
     for (int i = 0; i < N; i++) {
       final String id = "user-" + i;
-      final ItemHash h = ItemHash.of(id, seed);
+      final UpdateHash h = UpdateHash.of(id, seed);
       theta.update(h);
       cpc.update(h);
       hll.update(h);
@@ -152,8 +165,9 @@ public class ItemHashTest {
 
   @Test
   public void rejectsHashFromAnotherSeed() {
-    final ItemHash h = ItemHash.of(1L, SEED + 1);
+    final UpdateHash h = UpdateHash.of(1L, SEED + 1);
     assertThrows(SketchesArgumentException.class, () -> UpdatableThetaSketch.builder().setSeed(SEED).build().update(h));
+    assertThrows(SketchesArgumentException.class, () -> ThetaSetOperation.builder().setSeed(SEED).buildUnion().update(h));
     assertThrows(SketchesArgumentException.class, () -> new CpcSketch(11, SEED).update(h));
     assertThrows(SketchesArgumentException.class, () -> new HllSketch(11).update(h));
     assertThrows(SketchesArgumentException.class, () -> new ArrayOfDoublesUpdatableSketchBuilder().setSeed(SEED).build()
@@ -177,17 +191,17 @@ public class ItemHashTest {
     }
   }
 
-  private static void feedHashes(final long seed, final Consumer<ItemHash> sink) {
-    feed(v -> sink.accept(ItemHash.of(v, seed)), v -> sink.accept(ItemHash.of(v, seed)),
-        v -> sink.accept(ItemHash.of(v, seed)), v -> sink.accept(ItemHash.of(v, seed)),
-        v -> sink.accept(ItemHash.of(v, seed)), v -> sink.accept(ItemHash.of(v, seed)),
-        v -> sink.accept(ItemHash.of(v, seed)), v -> sink.accept(ItemHash.of(v, seed)));
+  private static void feedHashes(final long seed, final Consumer<UpdateHash> sink) {
+    feed(v -> sink.accept(UpdateHash.of(v, seed)), v -> sink.accept(UpdateHash.of(v, seed)),
+        v -> sink.accept(UpdateHash.of(v, seed)), v -> sink.accept(UpdateHash.of(v, seed)),
+        v -> sink.accept(UpdateHash.of(v, seed)), v -> sink.accept(UpdateHash.of(v, seed)),
+        v -> sink.accept(UpdateHash.of(v, seed)), v -> sink.accept(UpdateHash.of(v, seed)));
   }
 
-  private static void feedHashesNoChars(final long seed, final Consumer<ItemHash> sink) {
-    feed(v -> sink.accept(ItemHash.of(v, seed)), v -> sink.accept(ItemHash.of(v, seed)),
-        v -> sink.accept(ItemHash.of(v, seed)), v -> sink.accept(ItemHash.of(v, seed)),
-        v -> sink.accept(ItemHash.of(v, seed)), null,
-        v -> sink.accept(ItemHash.of(v, seed)), v -> sink.accept(ItemHash.of(v, seed)));
+  private static void feedHashesNoChars(final long seed, final Consumer<UpdateHash> sink) {
+    feed(v -> sink.accept(UpdateHash.of(v, seed)), v -> sink.accept(UpdateHash.of(v, seed)),
+        v -> sink.accept(UpdateHash.of(v, seed)), v -> sink.accept(UpdateHash.of(v, seed)),
+        v -> sink.accept(UpdateHash.of(v, seed)), null,
+        v -> sink.accept(UpdateHash.of(v, seed)), v -> sink.accept(UpdateHash.of(v, seed)));
   }
 }
