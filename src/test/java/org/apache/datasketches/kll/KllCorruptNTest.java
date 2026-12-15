@@ -35,7 +35,8 @@ import org.apache.datasketches.common.SketchesArgumentException;
 import org.testng.annotations.Test;
 
 /**
- * Checks that KLL images whose n is negative, or less than the number of retained items, are rejected,
+ * Checks that KLL images whose n is not the total weight of the retained items, or that have more than
+ * 61 levels, are rejected,
  * and that a non-empty image that retains no items is rejected.
  */
 public class KllCorruptNTest {
@@ -49,7 +50,7 @@ public class KllCorruptNTest {
 
   private static void checkNValues(final byte[] image, final int retained,
       final Consumer<MemorySegment> heapify) {
-    heapify.accept(MemorySegment.ofArray(withN(image, retained))); //the least valid n
+    heapify.accept(MemorySegment.ofArray(image)); //the unchanged image is valid
     for (final long n : new long[] {retained - 1L, -1L, Long.MIN_VALUE}) {
       final MemorySegment seg = MemorySegment.ofArray(withN(image, n));
       expectThrows(SketchesArgumentException.class, () -> heapify.accept(seg));
@@ -143,43 +144,86 @@ public class KllCorruptNTest {
     assertTrue(KllFloatsSketch.wrap(MemorySegment.ofArray(fimage)).isEmpty());
   }
 
-  //With one level nothing has been compacted, so n must equal the number of retained items.
-  private static void checkOneLevelN(final byte[] image, final int retained,
-      final Consumer<MemorySegment> heapify) {
-    heapify.accept(MemorySegment.ofArray(withN(image, retained)));
-    for (final long n : new long[] {retained + 1L, retained + 1000L, Long.MAX_VALUE}) {
-      final MemorySegment seg = MemorySegment.ofArray(withN(image, n));
+  //n must equal the total weight of the retained items, so n one above or below it is rejected.
+  private static void checkTotalWeightN(final byte[] image, final long n, final Consumer<MemorySegment> heapify) {
+    heapify.accept(MemorySegment.ofArray(withN(image, n)));
+    for (final long bad : new long[] {n - 1, n + 1, n + 1000, Long.MAX_VALUE}) {
+      final MemorySegment seg = MemorySegment.ofArray(withN(image, bad));
       final SketchesArgumentException e =
           expectThrows(SketchesArgumentException.class, () -> heapify.accept(seg));
-      assertTrue(e.getMessage().startsWith(KllMemorySegmentValidate.N_NOT_RETAINED_ONE_LEVEL));
+      assertTrue(e.getMessage().startsWith(KllMemorySegmentValidate.N_NOT_TOTAL_WEIGHT)
+          || e.getMessage().startsWith(KllMemorySegmentValidate.N_LESS_THAN_RETAINED), e.getMessage());
     }
   }
 
   @Test
-  public void oneLevelRejectsNAboveRetained() {
-    final KllDoublesSketch dsk = KllDoublesSketch.newHeapInstance(200);
-    final KllFloatsSketch fsk = KllFloatsSketch.newHeapInstance(200);
-    final KllLongsSketch lsk = KllLongsSketch.newHeapInstance(200);
+  public void rejectsNOtherThanTotalWeight() {
     final ArrayOfStringsSerDe serDe = new ArrayOfStringsSerDe();
-    final KllItemsSketch<String> isk = KllItemsSketch.newHeapInstance(200, String::compareTo, serDe);
-    for (int i = 0; i < 50; i++) {
-      dsk.update(i);
-      fsk.update(i);
-      lsk.update(i);
-      isk.update(Integer.toString(i));
+    for (final int count : new int[] {50, 1000, 100_000}) { //one level, then several
+      final KllDoublesSketch dsk = KllDoublesSketch.newHeapInstance(200);
+      final KllFloatsSketch fsk = KllFloatsSketch.newHeapInstance(200);
+      final KllLongsSketch lsk = KllLongsSketch.newHeapInstance(200);
+      final KllItemsSketch<String> isk = KllItemsSketch.newHeapInstance(200, String::compareTo, serDe);
+      for (int i = 0; i < count; i++) {
+        dsk.update(i);
+        fsk.update(i);
+        lsk.update(i);
+        isk.update(Integer.toString(i));
+      }
+      final long n = count;
+      checkTotalWeightN(dsk.toByteArray(), n, KllDoublesSketch::heapify);
+      checkTotalWeightN(dsk.toByteArray(), n, KllDoublesSketch::wrap);
+      checkTotalWeightN(KllHelper.toByteArray(dsk, true), n, KllDoublesSketch::heapify);
+      checkTotalWeightN(KllHelper.toByteArray(dsk, true), n, KllDoublesSketch::wrap);
+      checkTotalWeightN(fsk.toByteArray(), n, KllFloatsSketch::heapify);
+      checkTotalWeightN(KllHelper.toByteArray(fsk, true), n, KllFloatsSketch::wrap);
+      checkTotalWeightN(lsk.toByteArray(), n, KllLongsSketch::heapify);
+      checkTotalWeightN(KllHelper.toByteArray(lsk, true), n, KllLongsSketch::wrap);
+      checkTotalWeightN(isk.toByteArray(), n, seg -> KllItemsSketch.heapify(seg, String::compareTo, serDe));
+      checkTotalWeightN(isk.toByteArray(), n, seg -> KllItemsSketch.wrap(seg, String::compareTo, serDe));
     }
-    assertEquals(dsk.getNumRetained(), 50); //one level
+    //61 levels, one item on each: the largest weight accepted
+    final KllDoublesSketch big = KllDoublesSketch.newHeapInstance(200);
+    big.update(1.0, (1L << 61) - 1);
+    assertEquals(big.getNumLevels(), 61);
+    checkTotalWeightN(big.toByteArray(), (1L << 61) - 1, KllDoublesSketch::heapify);
+    checkTotalWeightN(KllHelper.toByteArray(big, true), (1L << 61) - 1, KllDoublesSketch::wrap);
+  }
 
-    checkOneLevelN(dsk.toByteArray(), 50, KllDoublesSketch::heapify);
-    checkOneLevelN(dsk.toByteArray(), 50, KllDoublesSketch::wrap);
-    checkOneLevelN(KllHelper.toByteArray(dsk, true), 50, KllDoublesSketch::heapify);
-    checkOneLevelN(KllHelper.toByteArray(dsk, true), 50, KllDoublesSketch::wrap);
-    checkOneLevelN(fsk.toByteArray(), 50, KllFloatsSketch::heapify);
-    checkOneLevelN(KllHelper.toByteArray(fsk, true), 50, KllFloatsSketch::wrap);
-    checkOneLevelN(lsk.toByteArray(), 50, KllLongsSketch::heapify);
-    checkOneLevelN(KllHelper.toByteArray(lsk, true), 50, KllLongsSketch::wrap);
-    checkOneLevelN(isk.toByteArray(), 50, seg -> KllItemsSketch.heapify(seg, String::compareTo, serDe));
-    checkOneLevelN(isk.toByteArray(), 50, seg -> KllItemsSketch.wrap(seg, String::compareTo, serDe));
+  //61 levels: one item on each of levels 0 to 59, and the given number on level 60.
+  private static int[] levelsWithTop(final int top) {
+    final int[] levels = new int[62];
+    for (int i = 1; i <= 60; i++) { levels[i] = i; }
+    levels[61] = 60 + top;
+    return levels;
+  }
+
+  @Test
+  public void totalWeightIsComparedWithoutWrapping() {
+    final long n = Long.MAX_VALUE; //(2^60 - 1) + 7 * 2^60
+    assertTrue(KllMemorySegmentValidate.weightsMatchN(levelsWithTop(7), 61, n));
+    assertTrue(!KllMemorySegmentValidate.weightsMatchN(levelsWithTop(7), 61, n - 1));
+    assertTrue(!KllMemorySegmentValidate.weightsMatchN(levelsWithTop(8), 61, n));
+    //2^64 + 2^63 - 1: equals n if the sum wraps in 64 bits
+    assertTrue(!KllMemorySegmentValidate.weightsMatchN(levelsWithTop(23), 61, n));
+    assertTrue(KllMemorySegmentValidate.weightsMatchN(new int[] {5, 5}, 1, 0));
+    assertTrue(KllMemorySegmentValidate.weightsMatchN(new int[] {0, 3, 3, 4}, 3, 7));
+  }
+
+  @Test
+  public void rejectsMoreThan61Levels() {
+    final KllDoublesSketch sk = KllDoublesSketch.newHeapInstance(200);
+    for (int i = 0; i < 1000; i++) { sk.update(i); }
+    for (final byte[] image : new byte[][] {sk.toByteArray(), KllHelper.toByteArray(sk, true)}) {
+      for (final int numLevels : new int[] {62, 64, 255}) {
+        final byte[] bytes = image.clone();
+        bytes[KllPreambleUtil.NUM_LEVELS_BYTE_ADR] = (byte) numLevels;
+        final SketchesArgumentException e = expectThrows(SketchesArgumentException.class,
+            () -> KllDoublesSketch.heapify(MemorySegment.ofArray(bytes)));
+        assertTrue(e.getMessage().startsWith(KllMemorySegmentValidate.LEVELS_INVALID), e.getMessage());
+        expectThrows(SketchesArgumentException.class, () -> KllDoublesSketch.wrap(MemorySegment.ofArray(bytes)));
+      }
+    }
   }
 
   @Test
