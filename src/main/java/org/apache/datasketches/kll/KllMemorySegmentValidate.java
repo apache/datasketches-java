@@ -209,7 +209,8 @@ final class KllMemorySegmentValidate {
 
   //Each retained item has a weight of at least one, so N can be neither negative nor less than the
   //number of retained items. A sketch that is not empty retains at least one item. A compact full image
-  //is never empty; an updatable image is empty when n is zero.
+  //is never empty; an updatable image is empty when n is zero. Items above level 0 come only from
+  //compaction or a weighted update, and either adds a level, so with one level N equals the retained items.
   private void checkN(final boolean mayBeEmpty) {
     final int retainedItems = levelsArr[numLevels] - levelsArr[0];
     if ((n < 0) || (n < retainedItems)) {
@@ -217,6 +218,11 @@ final class KllMemorySegmentValidate {
     }
     if ((retainedItems == 0) && (!mayBeEmpty || (n > 0))) {
       throw new SketchesArgumentException(NOT_EMPTY_NO_ITEMS + "n: " + n);
+    }
+    //With one level nothing has been compacted, so every retained item has a weight of one.
+    if ((numLevels == 1) && (n != retainedItems)) {
+      throw new SketchesArgumentException(N_NOT_RETAINED_ONE_LEVEL + "n: " + n + ", retained items: "
+          + retainedItems);
     }
   }
 
@@ -252,6 +258,8 @@ final class KllMemorySegmentValidate {
   //static final String N_AND_COMPACT_FULL = "A compact full sketch should have n > 1. ";
   static final String N_LESS_THAN_RETAINED = "Possible corruption: n must be at least the number of retained items. ";
   static final String NOT_EMPTY_NO_ITEMS = "Possible corruption: a sketch that is not empty retains no items. ";
+  static final String N_NOT_RETAINED_ONE_LEVEL =
+      "Possible corruption: with one level, n must equal the number of retained items. ";
   static final String SRC_NOT_KLL = "FamilyID Field must be: " + Family.KLL.getID() + ", NOT: ";
   static final String MEMORY_TOO_SMALL = "A sketch MemorySegment image must be at least 8 bytes. ";
   static final String MEMORY_TOO_SMALL_FOR_IMAGE = "Possible corruption: the MemorySegment is smaller than the image. ";

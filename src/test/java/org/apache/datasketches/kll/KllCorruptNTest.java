@@ -142,4 +142,59 @@ public class KllCorruptNTest {
     final byte[] fimage = KllHelper.toByteArray(KllFloatsSketch.newHeapInstance(K), true);
     assertTrue(KllFloatsSketch.wrap(MemorySegment.ofArray(fimage)).isEmpty());
   }
+
+  //With one level nothing has been compacted, so n must equal the number of retained items.
+  private static void checkOneLevelN(final byte[] image, final int retained,
+      final Consumer<MemorySegment> heapify) {
+    heapify.accept(MemorySegment.ofArray(withN(image, retained)));
+    for (final long n : new long[] {retained + 1L, retained + 1000L, Long.MAX_VALUE}) {
+      final MemorySegment seg = MemorySegment.ofArray(withN(image, n));
+      final SketchesArgumentException e =
+          expectThrows(SketchesArgumentException.class, () -> heapify.accept(seg));
+      assertTrue(e.getMessage().startsWith(KllMemorySegmentValidate.N_NOT_RETAINED_ONE_LEVEL));
+    }
+  }
+
+  @Test
+  public void oneLevelRejectsNAboveRetained() {
+    final KllDoublesSketch dsk = KllDoublesSketch.newHeapInstance(200);
+    final KllFloatsSketch fsk = KllFloatsSketch.newHeapInstance(200);
+    final KllLongsSketch lsk = KllLongsSketch.newHeapInstance(200);
+    final ArrayOfStringsSerDe serDe = new ArrayOfStringsSerDe();
+    final KllItemsSketch<String> isk = KllItemsSketch.newHeapInstance(200, String::compareTo, serDe);
+    for (int i = 0; i < 50; i++) {
+      dsk.update(i);
+      fsk.update(i);
+      lsk.update(i);
+      isk.update(Integer.toString(i));
+    }
+    assertEquals(dsk.getNumRetained(), 50); //one level
+
+    checkOneLevelN(dsk.toByteArray(), 50, KllDoublesSketch::heapify);
+    checkOneLevelN(dsk.toByteArray(), 50, KllDoublesSketch::wrap);
+    checkOneLevelN(KllHelper.toByteArray(dsk, true), 50, KllDoublesSketch::heapify);
+    checkOneLevelN(KllHelper.toByteArray(dsk, true), 50, KllDoublesSketch::wrap);
+    checkOneLevelN(fsk.toByteArray(), 50, KllFloatsSketch::heapify);
+    checkOneLevelN(KllHelper.toByteArray(fsk, true), 50, KllFloatsSketch::wrap);
+    checkOneLevelN(lsk.toByteArray(), 50, KllLongsSketch::heapify);
+    checkOneLevelN(KllHelper.toByteArray(lsk, true), 50, KllLongsSketch::wrap);
+    checkOneLevelN(isk.toByteArray(), 50, seg -> KllItemsSketch.heapify(seg, String::compareTo, serDe));
+    checkOneLevelN(isk.toByteArray(), 50, seg -> KllItemsSketch.wrap(seg, String::compareTo, serDe));
+  }
+
+  @Test
+  public void weightedAndMergedSketchesStillRead() {
+    //a weighted update or a merge that leaves one level keeps n equal to the retained items
+    final KllDoublesSketch a = KllDoublesSketch.newHeapInstance(200);
+    a.update(1.0, 3); //fewer than levelsArr[0], so added as three items
+    final KllDoublesSketch b = KllDoublesSketch.newHeapInstance(200);
+    for (int i = 0; i < 20; i++) { b.update(i); }
+    a.merge(b);
+    assertEquals(KllDoublesSketch.heapify(MemorySegment.ofArray(a.toByteArray())).getN(), 23);
+    //a large weight adds levels, so n may exceed the retained items
+    final KllDoublesSketch c = KllDoublesSketch.newHeapInstance(200);
+    c.update(2.0, 1000);
+    assertEquals(KllDoublesSketch.heapify(MemorySegment.ofArray(c.toByteArray())).getN(), 1000);
+    assertEquals(KllDoublesSketch.wrap(MemorySegment.ofArray(KllHelper.toByteArray(c, true))).getN(), 1000);
+  }
 }
