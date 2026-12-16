@@ -19,6 +19,7 @@
 
 package org.apache.datasketches.theta;
 
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static org.apache.datasketches.common.Family.idToFamily;
 import static org.apache.datasketches.common.Util.LONG_MAX_VALUE_AS_DOUBLE;
 import static org.apache.datasketches.common.Util.LS;
@@ -242,7 +243,7 @@ public abstract class ThetaSketch implements MemorySegmentStatus {
       throw new SketchesArgumentException("Source MemorySegment is not a valid ThetaSketch Family: "
           + Family.idToFamily(familyId).toString());
     }
-    return ThetaSketch.estimate(extractThetaLong(srcSeg), getRetainedEntries(srcSeg));
+    return ThetaSketch.estimate(getThetaLong(srcSeg), getRetainedEntries(srcSeg));
   }
 
   /**
@@ -339,6 +340,7 @@ public abstract class ThetaSketch implements MemorySegmentStatus {
    */
   public static int getRetainedEntries(final MemorySegment srcSeg) {
     final int preLongs = checkSegPreambleCap(srcSeg);
+    if (extractSerVer(srcSeg) == 4) { return getNumEntriesV4(srcSeg, preLongs); }
     final boolean empty = (extractFlags(srcSeg) & EMPTY_FLAG_MASK) != 0;
     return (preLongs == 1) ? (empty ? 0 : 1) : extractCurCount(srcSeg);
   }
@@ -597,6 +599,7 @@ public abstract class ThetaSketch implements MemorySegmentStatus {
     if (serVer == 1) {
       return getThetaLong(srcSeg) == Long.MAX_VALUE && getRetainedEntries(srcSeg) == 0;
     }
+    if (serVer == 4) { return false; } //the compressed form is written only for sketches with entries
     return (extractFlags(srcSeg) & EMPTY_FLAG_MASK) != 0;
   }
 
@@ -606,7 +609,22 @@ public abstract class ThetaSketch implements MemorySegmentStatus {
 
   static long getThetaLong(final MemorySegment srcSeg) {
     final int preLongs = checkSegPreambleCap(srcSeg);
+    if (extractSerVer(srcSeg) == 4) { //compressed: theta follows the first preamble long when present
+      return preLongs > 1 ? PreambleUtil.extractThetaLongV4(srcSeg) : Long.MAX_VALUE;
+    }
     return preLongs < 3 ? Long.MAX_VALUE : extractThetaLong(srcSeg);
+  }
+
+  //The number of entries of a compressed (serial version 4) image, stored in 1 to 4 bytes after the preamble.
+  private static int getNumEntriesV4(final MemorySegment srcSeg, final int preLongs) {
+    PreambleUtil.checkCompressedImage(srcSeg);
+    final int numEntriesBytes = PreambleUtil.extractNumEntriesBytesV4(srcSeg);
+    final int offsetBytes = preLongs << 3;
+    int numEntries = 0;
+    for (int i = 0; i < numEntriesBytes; i++) {
+      numEntries |= Byte.toUnsignedInt(srcSeg.get(JAVA_BYTE, offsetBytes + i)) << (i << 3);
+    }
+    return numEntries;
   }
 
   /**
