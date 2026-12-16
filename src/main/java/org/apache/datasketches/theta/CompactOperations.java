@@ -178,6 +178,9 @@ final class CompactOperations {
       PreambleUtil.checkCompactImage(srcSeg);
       hashArr = new long[curCount];
       MemorySegment.copy(srcSeg, JAVA_LONG_UNALIGNED, srcPreLongs << 3, hashArr, 0, curCount);
+      if (dstOrderedOut && !srcOrderedFlag) {
+        Arrays.sort(hashArr);
+      }
     } else { //update sketch, thus hashTable form
       if ((srcLgArrLongs > (ThetaUtil.MAX_LG_NOM_LONGS + 1))
           || (srcSeg.byteSize() < (((long) srcPreLongs << 3) + (8L << srcLgArrLongs)))) {
