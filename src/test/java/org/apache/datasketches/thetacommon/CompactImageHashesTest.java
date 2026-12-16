@@ -30,6 +30,9 @@ import org.apache.datasketches.common.ByteArrayUtil;
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.theta.CompactThetaSketch;
 import org.apache.datasketches.theta.HashIterator;
+import org.apache.datasketches.theta.ThetaSetOperation;
+import org.apache.datasketches.theta.ThetaSketch;
+import org.apache.datasketches.theta.ThetaUnion;
 import org.apache.datasketches.theta.UpdatableThetaSketch;
 import org.apache.datasketches.tuple.TupleSketch;
 import org.apache.datasketches.tuple.TupleSketchIterator;
@@ -177,6 +180,36 @@ public class CompactImageHashesTest {
       final byte[] compressed = sk.compact().toByteArrayCompressed();
       assertEquals(CompactThetaSketch.heapify(MemorySegment.ofArray(compressed)).getRetainedEntries(),
           sk.getRetainedEntries());
+    }
+  }
+
+  private static final int FLAGS_BYTE_THETA = 5;
+  private static final int FLAG_EMPTY = 1 << 2;
+  private static final int FLAG_COMPACT = 1 << 3;
+  private static final int FLAG_ORDERED = 1 << 4;
+
+  // A compressed image is always read as compact, ordered and not empty, whatever its flags say,
+  // and every reader, including a union given the MemorySegment, gives the same result.
+  @Test
+  public void thetaCompressedImagesIgnoreFlags() {
+    final UpdatableThetaSketch sk = thetaSketch(N);
+    final byte[] image = sk.compact().toByteArrayCompressed();
+    assertEquals(image[1], 4); // serial version
+    final double estimate = sk.getEstimate();
+    final int flags = image[FLAGS_BYTE_THETA];
+    for (final int f : new int[] {flags, flags & ~FLAG_ORDERED, flags | FLAG_EMPTY, flags & ~FLAG_COMPACT, 0}) {
+      final byte[] b = image.clone();
+      b[FLAGS_BYTE_THETA] = (byte) f;
+      assertEquals(CompactThetaSketch.heapify(MemorySegment.ofArray(b)).getEstimate(), estimate);
+      assertEquals(CompactThetaSketch.wrap(MemorySegment.ofArray(b)).getEstimate(), estimate);
+      assertEquals(CompactThetaSketch.wrap(b).getEstimate(), estimate);
+      assertEquals(ThetaSketch.wrap(MemorySegment.ofArray(b)).getEstimate(), estimate);
+      final ThetaUnion bySegment = ThetaSetOperation.builder().setNominalEntries(64).buildUnion();
+      bySegment.union(MemorySegment.ofArray(b));
+      assertEquals(bySegment.getResult().getEstimate(), estimate);
+      final ThetaUnion byBytes = ThetaSetOperation.builder().setNominalEntries(64).buildUnion();
+      byBytes.union(CompactThetaSketch.wrap(b));
+      assertEquals(byBytes.getResult().getEstimate(), estimate);
     }
   }
 
