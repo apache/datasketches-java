@@ -28,6 +28,7 @@ import static org.testng.Assert.assertTrue;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.util.List;
 
 import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.SketchesArgumentException;
@@ -550,6 +551,44 @@ public class CompactSketchTest {
     assertTrue(csk2.getSeedHash() != 0);  //has a seed hash
     final int curCount = csk2.getRetainedEntries();
     assertEquals(csk2.getCompactBytes(), 24 + (curCount * 8));
+  }
+
+  @Test
+  public void checkWrappedUnorderedToOrdered() {
+    final int k = 1024;
+    for (final int n : new int[] {k, 16 * k}) { // exact, estimation
+      UpdatableThetaSketch sk = UpdatableThetaSketch.builder().setNominalEntries(k).build();
+      for (int i = 0; i < n; i++) {
+        sk.update(i);
+      }
+      long[] expected = getHashes(sk.compact(true, null));
+      byte[] unordered = sk.compact(false, null).toByteArray();
+
+      List<CompactThetaSketch> wrapped = List.of(
+          CompactThetaSketch.wrap(MemorySegment.ofArray(unordered)),
+          CompactThetaSketch.wrap(unordered)
+      );
+      for (CompactThetaSketch csk : wrapped) {
+        assertFalse(csk.isOrdered());
+        checkOrdered(csk.compact(true, null), expected, sk.getEstimate());
+        checkOrdered(csk.compact(true, MemorySegment.ofArray(new byte[unordered.length])), expected, sk.getEstimate());
+      }
+    }
+  }
+
+  private static void checkOrdered(final CompactThetaSketch csk, final long[] expected, final double estimate) {
+    assertTrue(csk.isOrdered());
+    assertEquals(getHashes(csk), expected);
+    assertEquals(csk.getEstimate(), estimate);
+  }
+
+  private static long[] getHashes(final ThetaSketch sk) {
+    final long[] hashes = new long[sk.getRetainedEntries(true)];
+    final HashIterator it = sk.iterator();
+    int i = 0;
+    while (it.next()) { hashes[i++] = it.get(); }
+    assertEquals(i, hashes.length);
+    return hashes;
   }
 
   @Test
