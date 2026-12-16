@@ -556,19 +556,19 @@ public class CompactSketchTest {
   @Test
   public void checkWrappedUnorderedToOrdered() {
     final int k = 1024;
-    for (int n : new int[] {k, 16 * k}) { // exact, estimation
-      UpdatableThetaSketch sk = UpdatableThetaSketch.builder().setNominalEntries(k).build();
+    for (final int n : new int[] {k, 16 * k}) { // exact, estimation
+      final UpdatableThetaSketch sk = UpdatableThetaSketch.builder().setNominalEntries(k).build();
       for (int i = 0; i < n; i++) {
         sk.update(i);
       }
-      long[] expected = getHashes(sk.compact(true, null));
-      byte[] unordered = sk.compact(false, null).toByteArray();
+      final long[] expected = getHashes(sk.compact(true, null));
+      final byte[] unordered = sk.compact(false, null).toByteArray();
 
-      List<CompactThetaSketch> wrapped = List.of(
+      final List<CompactThetaSketch> wrapped = List.of(
           CompactThetaSketch.wrap(MemorySegment.ofArray(unordered)),
           CompactThetaSketch.wrap(unordered)
       );
-      for (CompactThetaSketch csk : wrapped) {
+      for (final CompactThetaSketch csk : wrapped) {
         assertFalse(csk.isOrdered());
         checkOrdered(csk.compact(true, null), expected, sk.getEstimate());
         checkOrdered(csk.compact(true, MemorySegment.ofArray(new byte[unordered.length])), expected, sk.getEstimate());
@@ -583,8 +583,8 @@ public class CompactSketchTest {
   }
 
   private static long[] getHashes(final ThetaSketch sk) {
-    long[] hashes = new long[sk.getRetainedEntries(true)];
-    HashIterator it = sk.iterator();
+    final long[] hashes = new long[sk.getRetainedEntries(true)];
+    final HashIterator it = sk.iterator();
     int i = 0;
     while (it.next()) {
       hashes[i++] = it.get();
