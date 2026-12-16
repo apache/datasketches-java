@@ -68,9 +68,10 @@ public class BloomFilterCorruptImageTest {
 
   @Test
   public void checkEmptyImageDoesNotAllocate() {
-    // an empty image stores only the size, so a large size costs nothing until the first update
+    // an empty image stores only the size, so even the largest size costs nothing until the first update
+    final int maxNumLongs = (int) (BloomFilter.MAX_SIZE_BITS / Long.SIZE);
     final byte[] bytes = BloomFilterBuilder.createBySize(1000, 3, 123L).toByteArray();
-    ByteArrayUtil.putIntLE(bytes, NUM_LONGS_INT, Integer.MAX_VALUE);
+    ByteArrayUtil.putIntLE(bytes, NUM_LONGS_INT, maxNumLongs);
     final BloomFilter[] holder = new BloomFilter[1];
     final long allocated = AllocationTracker.allocatedBytes(() -> {
       final BloomFilter bf = BloomFilter.heapify(MemorySegment.ofArray(bytes));
@@ -82,10 +83,27 @@ public class BloomFilterCorruptImageTest {
 
     final BloomFilter bf = holder[0];
     assertTrue(bf.isEmpty());
-    assertEquals(bf.getCapacity(), (long) Integer.MAX_VALUE * Long.SIZE);
+    assertEquals(bf.getCapacity(), BloomFilter.MAX_SIZE_BITS);
     assertEquals(bf.getBitsUsed(), 0);
     assertFalse(bf.query(12345L));
     assertEquals(bf.toByteArray(), bytes);
+  }
+
+  @Test
+  public void checkSizeAboveMaximumRejected() {
+    final int maxNumLongs = (int) (BloomFilter.MAX_SIZE_BITS / Long.SIZE);
+    final BloomFilter full = BloomFilterBuilder.createBySize(1000, 3, 123L);
+    full.update(1L);
+    for (final byte[] image : new byte[][] {BloomFilterBuilder.createBySize(1000, 3, 123L).toByteArray(),
+        full.toByteArray()}) {
+      for (final int numLongs : new int[] {maxNumLongs + 1, Integer.MAX_VALUE}) {
+        final byte[] bytes = image.clone();
+        ByteArrayUtil.putIntLE(bytes, NUM_LONGS_INT, numLongs);
+        expectThrows(SketchesArgumentException.class, () -> BloomFilter.heapify(MemorySegment.ofArray(bytes)));
+        expectThrows(SketchesArgumentException.class, () -> BloomFilter.wrap(MemorySegment.ofArray(bytes)));
+        expectThrows(SketchesArgumentException.class, () -> BloomFilter.writableWrap(MemorySegment.ofArray(bytes)));
+      }
+    }
   }
 
   @Test
