@@ -313,6 +313,41 @@ public final class HashOperations {
   }
 
   /**
+   * Checks the hashes of a compact image as it is read. Each hash must be greater than zero and less
+   * than thetaLong. If the image is marked ordered, the hashes must also be strictly increasing, since
+   * a sketch never holds the same hash twice. An unordered image is not checked for repeated hashes,
+   * which would need a sort.
+   * @param hashes the hashes read from the image
+   * @param count the number of hashes to check, from the start of the array
+   * @param thetaLong the theta of the image, already checked to be greater than zero.
+   * <a href="{@docRoot}/resources/dictionary.html#thetaLong">See Theta Long</a>
+   * @param ordered true if the image is marked ordered
+   * @throws SketchesArgumentException if a hash is out of range, or if the hashes of an ordered image
+   * are not strictly increasing
+   */
+  public static void checkCompactHashes(final long[] hashes, final int count, final long thetaLong,
+      final boolean ordered) {
+    boolean bad = false;
+    if (ordered) {
+      long previous = 0; // the first hash must be greater than zero
+      for (int i = 0; i < count; i++) {
+        bad |= hashes[i] <= previous;
+        previous = hashes[i];
+      }
+      bad |= previous >= thetaLong; // the largest is the last
+    } else {
+      final long limit = thetaLong - 1;
+      for (int i = 0; i < count; i++) {
+        bad |= Long.compareUnsigned(hashes[i] - 1, limit) >= 0; // 0 < hash < thetaLong
+      }
+    }
+    if (bad) {
+      throw new SketchesArgumentException("Possible corruption: each hash must be greater than 0 and less than "
+          + "theta (" + thetaLong + "), and strictly increasing if the image is ordered");
+    }
+  }
+
+  /**
    * Return true (continue) if hash is greater than or equal to thetaLong, or if hash == 0,
    * or if hash == Long.MAX_VALUE.
    * @param thetaLong must be greater than the hash value

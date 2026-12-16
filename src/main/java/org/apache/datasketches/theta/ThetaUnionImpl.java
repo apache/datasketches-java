@@ -28,6 +28,7 @@ import static org.apache.datasketches.theta.PreambleUtil.UNION_THETA_LONG;
 import static org.apache.datasketches.theta.PreambleUtil.checkThetaLong;
 import static org.apache.datasketches.theta.PreambleUtil.clearEmpty;
 import static org.apache.datasketches.theta.PreambleUtil.extractFamilyID;
+import static org.apache.datasketches.theta.PreambleUtil.extractSerVer;
 import static org.apache.datasketches.theta.PreambleUtil.extractUnionThetaLong;
 import static org.apache.datasketches.theta.PreambleUtil.insertUnionThetaLong;
 
@@ -380,12 +381,14 @@ final class ThetaUnionImpl extends ThetaUnion {
   }
 
   /**
-   * Checks Ordered and Compact flags for integrity between sketch and its MemorySegment
+   * Checks Ordered and Compact flags for integrity between sketch and its MemorySegment.
+   * A compressed image (serial version 4) is always compact and ordered, whatever its flags say,
+   * so its flags are not checked, as in every other reader of that form.
    * @param sketch the given sketch
    */
   private static final void checkSketchAndMemorySegmentFlags(final ThetaSketch sketch) {
     final MemorySegment seg = sketch.getMemorySegment();
-    if (seg == null) { return; }
+    if ((seg == null) || (extractSerVer(seg) == 4)) { return; }
     final int flags = PreambleUtil.extractFlags(seg);
     if ((flags & COMPACT_FLAG_MASK) > 0 ^ sketch.isCompact()) {
       throw new SketchesArgumentException("Possible corruption: "

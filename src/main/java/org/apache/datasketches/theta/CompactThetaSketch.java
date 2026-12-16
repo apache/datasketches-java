@@ -44,6 +44,7 @@ import java.lang.foreign.MemorySegment;
 import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.common.Util;
+import org.apache.datasketches.thetacommon.HashOperations;
 
 /**
  * The parent class of all the CompactThetaSketches. CompactThetaSketches are never created directly.
@@ -109,7 +110,10 @@ public abstract class CompactThetaSketch extends ThetaSketch {
       final boolean empty = (flags & EMPTY_FLAG_MASK) != 0;
       if (empty) { return EmptyCompactSketch.getHeapInstance(srcSeg, Util.computeSeedHash(expectedSeed)); }
       PreambleUtil.checkSegmentSeedHash(srcSeg, expectedSeed);
-      return CompactOperations.segmentToCompact(srcSeg, srcOrdered, null);
+      final CompactThetaSketch sketch = CompactOperations.segmentToCompact(srcSeg, srcOrdered, null);
+      HashOperations.checkCompactHashes(sketch.getCache(), sketch.getRetainedEntries(true),
+          sketch.getThetaLong(), sketch.isOrdered());
+      return sketch;
     }
     //not SerVer 3 or 4
     throw new SketchesArgumentException(
@@ -432,6 +436,7 @@ public abstract class CompactThetaSketch extends ThetaSketch {
       entries[i] += previous;
       previous = entries[i];
     }
+    HashOperations.checkCompactHashes(entries, numEntries, theta, true); // this form is always ordered
     return new HeapCompactSketch(entries, false, seedHash, numEntries, theta, true);
   }
 

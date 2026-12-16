@@ -176,9 +176,12 @@ final class KllMemorySegmentValidate {
     }
   }
 
-  //The image must have at least one level, and must hold the stored part of the levels array.
+  //The image must have from 1 to 61 levels, and must hold the stored part of the levels array.
+  //Level capacities are defined for at most 61 levels, and no sketch has more.
   private void checkLevelsFit(final int storedLevels) {
-    if (numLevels < 1) { throw new SketchesArgumentException(LEVELS_INVALID + "numLevels: " + numLevels); }
+    if ((numLevels < 1) || (numLevels > MAX_NUM_LEVELS)) {
+      throw new SketchesArgumentException(LEVELS_INVALID + "numLevels: " + numLevels);
+    }
     final long levelsEnd = DATA_START_ADR + ((long) storedLevels * Integer.BYTES);
     if (levelsEnd > srcSeg.byteSize()) {
       throw new SketchesArgumentException(MEMORY_TOO_SMALL_FOR_IMAGE + "needed: " + levelsEnd + ", actual: "
@@ -209,7 +212,8 @@ final class KllMemorySegmentValidate {
 
   //Each retained item has a weight of at least one, so N can be neither negative nor less than the
   //number of retained items. A sketch that is not empty retains at least one item. A compact full image
-  //is never empty; an updatable image is empty when n is zero.
+  //is never empty; an updatable image is empty when n is zero. An item on level i has a weight of 2^i,
+  //and neither updates, compaction nor merging changes the total weight, so N equals that total.
   private void checkN(final boolean mayBeEmpty) {
     final int retainedItems = levelsArr[numLevels] - levelsArr[0];
     if ((n < 0) || (n < retainedItems)) {
@@ -218,6 +222,23 @@ final class KllMemorySegmentValidate {
     if ((retainedItems == 0) && (!mayBeEmpty || (n > 0))) {
       throw new SketchesArgumentException(NOT_EMPTY_NO_ITEMS + "n: " + n);
     }
+    if (!weightsMatchN(levelsArr, numLevels, n)) {
+      throw new SketchesArgumentException(N_NOT_TOTAL_WEIGHT + "n: " + n);
+    }
+  }
+
+  //Returns true if the total weight of the retained items equals n, with n &ge; 0.
+  //Subtracts each level's weight from n rather than forming the sum, so a total that would not fit
+  //in a long can not match n.
+  static boolean weightsMatchN(final int[] levelsArr, final int numLevels, final long n) {
+    long remaining = n;
+    for (int level = 0; level < numLevels; level++) {
+      final long size = levelsArr[level + 1] - levelsArr[level];
+      if (size == 0) { continue; }
+      if ((level >= (Long.SIZE - 1)) || (size > (remaining >>> level))) { return false; }
+      remaining -= size << level;
+    }
+    return remaining == 0;
   }
 
   static int computeSketchBytes( //for COMPACT_FULL or UPDATABLE only
@@ -252,6 +273,9 @@ final class KllMemorySegmentValidate {
   //static final String N_AND_COMPACT_FULL = "A compact full sketch should have n > 1. ";
   static final String N_LESS_THAN_RETAINED = "Possible corruption: n must be at least the number of retained items. ";
   static final String NOT_EMPTY_NO_ITEMS = "Possible corruption: a sketch that is not empty retains no items. ";
+  static final String N_NOT_TOTAL_WEIGHT =
+      "Possible corruption: n must equal the total weight of the retained items. ";
+  static final int MAX_NUM_LEVELS = 61;
   static final String SRC_NOT_KLL = "FamilyID Field must be: " + Family.KLL.getID() + ", NOT: ";
   static final String MEMORY_TOO_SMALL = "A sketch MemorySegment image must be at least 8 bytes. ";
   static final String MEMORY_TOO_SMALL_FOR_IMAGE = "Possible corruption: the MemorySegment is smaller than the image. ";
