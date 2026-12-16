@@ -556,7 +556,7 @@ public class CompactSketchTest {
   @Test
   public void checkWrappedUnorderedToOrdered() {
     final int k = 1024;
-    for (final int n : new int[] {k, 16 * k}) { // exact, estimation
+    for (int n : new int[] {k, 16 * k}) { // exact, estimation
       UpdatableThetaSketch sk = UpdatableThetaSketch.builder().setNominalEntries(k).build();
       for (int i = 0; i < n; i++) {
         sk.update(i);
@@ -583,10 +583,12 @@ public class CompactSketchTest {
   }
 
   private static long[] getHashes(final ThetaSketch sk) {
-    final long[] hashes = new long[sk.getRetainedEntries(true)];
-    final HashIterator it = sk.iterator();
+    long[] hashes = new long[sk.getRetainedEntries(true)];
+    HashIterator it = sk.iterator();
     int i = 0;
-    while (it.next()) { hashes[i++] = it.get(); }
+    while (it.next()) {
+      hashes[i++] = it.get();
+    }
     assertEquals(i, hashes.length);
     return hashes;
   }
