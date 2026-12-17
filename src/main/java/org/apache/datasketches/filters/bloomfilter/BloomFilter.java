@@ -20,6 +20,7 @@
 package org.apache.datasketches.filters.bloomfilter;
 
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+import static java.lang.foreign.ValueLayout.JAVA_INT_UNALIGNED;
 import static java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED;
 import static org.apache.datasketches.common.Util.LS;
 
@@ -177,6 +178,13 @@ public final class BloomFilter implements MemorySegmentStatus {
     final long seed = posSeg.getLong();
 
     final boolean isEmpty = (flags & EMPTY_FLAG_MASK) != 0;
+
+    // The bit array may be no larger than a filter the builder can create, whether or not it is empty.
+    if (wseg.byteSize() >= (BIT_ARRAY_OFFSET + Integer.BYTES)) {
+      final int numLongs = wseg.get(JAVA_INT_UNALIGNED, BIT_ARRAY_OFFSET);
+      checkArgument(((long) numLongs * Long.SIZE) > MAX_SIZE_BITS, "Possible corruption: bit array of "
+          + numLongs + " longs exceeds the maximum filter size of " + MAX_SIZE_BITS + " bits");
+    }
 
     final BitArray bitArray;
     if (isWrap) {

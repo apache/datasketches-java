@@ -36,7 +36,8 @@ import org.apache.datasketches.common.positional.PositionalSegment;
 final class HeapBitArray extends BitArray {
   private long numBitsSet_;  // if -1, need to recompute value
   private boolean isDirty_;
-  final private long[] data_;
+  private final int numLongs_;
+  private long[] data_;      // null until a bit is first set, so an empty array costs no memory
 
   // creates an array of a given size
   HeapBitArray(final long numBits) {
@@ -47,14 +48,15 @@ final class HeapBitArray extends BitArray {
       throw new SketchesArgumentException("Number of bits may not exceed " + MAX_BITS + ". Found: " + numBits);
     }
 
-    final int numLongs = (int) ceilingMultiple2expK(numBits, 6);//Math.ceil(numBits / 64.0)
+    numLongs_ = (int) ceilingMultiple2expK(numBits, 6);//Math.ceil(numBits / 64.0)
     numBitsSet_ = 0;
     isDirty_ = false;
-    data_ = new long[numLongs];
+    data_ = null;
   }
 
   // uses the provided array
   HeapBitArray(final long numBitsSet, final long[] data) {
+    numLongs_ = data.length;
     data_ = data;
     isDirty_ = numBitsSet < 0;
     numBitsSet_ = numBitsSet;
@@ -108,9 +110,26 @@ final class HeapBitArray extends BitArray {
   @Override
   public boolean isSameResource(final MemorySegment that) { return false; }
 
+  // allocates the array on first use
+  private long[] data() {
+    if (data_ == null) { data_ = new long[numLongs_]; }
+    return data_;
+  }
+
+  // the same check as an access to the allocated array, for reads before it exists
+  private void checkWord(final int wordIndex) {
+    if ((wordIndex < 0) || (wordIndex >= numLongs_)) {
+      throw new ArrayIndexOutOfBoundsException("Index " + wordIndex + ", length " + numLongs_);
+    }
+  }
+
   // queries a single bit in the array of longs
   @Override
   boolean getBit(final long index) {
+    if (data_ == null) {
+      checkWord(wordIndex(index));
+      return false;
+    }
     return ((data_[wordIndex(index)] & (1L << index)) != 0);
   }
 
@@ -118,7 +137,7 @@ final class HeapBitArray extends BitArray {
   // cannot properly track the number of bits set, so set isDirty = true
   @Override
   void setBit(final long index) {
-    data_[wordIndex(index)] |= 1L << index;
+    data()[wordIndex(index)] |= 1L << index;
     isDirty_ = true;
   }
 
@@ -127,10 +146,11 @@ final class HeapBitArray extends BitArray {
   boolean getAndSetBit(final long index) {
     final int offset = wordIndex(index);
     final long mask = 1L << index;
-    if ((data_[offset] & mask) != 0) {
+    final long[] data = data();
+    if ((data[offset] & mask) != 0) {
       return true; // already seen
     } else {
-      data_[offset] |= mask;
+      data[offset] |= mask;
       ++numBitsSet_; // increment regardless of isDirty_
       return false; // new set
     }
@@ -141,7 +161,7 @@ final class HeapBitArray extends BitArray {
   // O(data_.length) if setBit() has ever been used
   @Override
   long getNumBitsSet() {
-    if (isDirty_) {
+    if (isDirty_ && (data_ != null)) {
       numBitsSet_ = 0;
       for (final long val : data_) {
         numBitsSet_ += Long.bitCount(val);
@@ -151,10 +171,10 @@ final class HeapBitArray extends BitArray {
   }
 
   @Override
-  long getCapacity() { return (long) data_.length * Long.SIZE; }
+  long getCapacity() { return (long) numLongs_ * Long.SIZE; }
 
   @Override
-  int getArrayLength() { return data_.length; }
+  int getArrayLength() { return numLongs_; }
 
   // applies logical OR
   @Override
@@ -162,12 +182,14 @@ final class HeapBitArray extends BitArray {
     if (getCapacity() != other.getCapacity()) {
       throw new SketchesArgumentException("Cannot union bit arrays with unequal lengths");
     }
+    if (other.isEmpty()) { return; }
 
+    final long[] data = data();
     numBitsSet_ = 0;
-    for (int i = 0; i < data_.length; ++i) {
-      final long val = data_[i] | other.getLong(i);
+    for (int i = 0; i < numLongs_; ++i) {
+      final long val = data[i] | other.getLong(i);
       numBitsSet_ += Long.bitCount(val);
-      data_[i] = val;
+      data[i] = val;
     }
     isDirty_ = false;
   }
@@ -178,9 +200,10 @@ final class HeapBitArray extends BitArray {
     if (getCapacity() != other.getCapacity()) {
       throw new SketchesArgumentException("Cannot intersect bit arrays with unequal lengths");
     }
+    if (data_ == null) { return; } // nothing set here, so nothing to keep
 
     numBitsSet_ = 0;
-    for (int i = 0; i < data_.length; ++i) {
+    for (int i = 0; i < numLongs_; ++i) {
       final long val = data_[i] & other.getLong(i);
       numBitsSet_ += Long.bitCount(val);
       data_[i] = val;
@@ -191,6 +214,7 @@ final class HeapBitArray extends BitArray {
   // applies bitwise inversion
   @Override
   void invert() {
+    data();
     if (isDirty_) {
       numBitsSet_ = 0;
       for (int i = 0; i < data_.length; ++i) {
@@ -212,9 +236,10 @@ final class HeapBitArray extends BitArray {
     if (getCapacity() != other.getCapacity()) {
       throw new SketchesArgumentException("Cannot andNot bit arrays with unequal lengths");
     }
+    if (data_ == null) { return; } // nothing set here, so nothing to clear
 
     numBitsSet_ = 0;
-    for (int i = 0; i < data_.length; ++i) {
+    for (int i = 0; i < numLongs_; ++i) {
       final long val = data_[i] & ~other.getLong(i);
       numBitsSet_ += Long.bitCount(val);
       data_[i] = val;
@@ -223,29 +248,33 @@ final class HeapBitArray extends BitArray {
   }
 
   void writeToSegmentAsStream(final PositionalSegment posSeg) { //position = 16
-    posSeg.setInt(data_.length);
+    posSeg.setInt(numLongs_);
     posSeg.setInt(0); // unused
 
     if (!isEmpty()) {
       posSeg.setLong(isDirty_ ? -1 : numBitsSet_);
-      posSeg.setLongArray(data_, 0, data_.length);
+      posSeg.setLongArray(data(), 0, numLongs_);
     }
   }
 
   @Override
   protected long getLong(final int arrayIndex) {
+    if (data_ == null) {
+      checkWord(arrayIndex);
+      return 0L;
+    }
     return data_[arrayIndex];
   }
 
   @Override
   protected void setLong(final int arrayIndex, final long value) {
-    data_[arrayIndex] = value;
+    data()[arrayIndex] = value;
   }
 
   // clears the array
   @Override
   void reset() {
-    Arrays.fill(data_, 0);
+    if (data_ != null) { Arrays.fill(data_, 0); }
     numBitsSet_ = 0;
     isDirty_ = false;
   }

@@ -486,4 +486,54 @@ public class CountMinSketchTest {
     return HexFormat.of().parseHex(s);
   }
 
+  @Test
+  public void emptySketchDoesNotAllocateTable() {
+    // 127 x (2^23 - 1) cells is just under the 2^30 limit, about 8 GB once allocated
+    final int numHashes = 127;
+    final int numBuckets = (1 << 23) - 1;
+    final long seed = 1234567;
+    final byte[][] image = new byte[1][];
+    final long allocated = AllocationTracker.allocatedBytes(() -> {
+      final CountMinSketch c = new CountMinSketch(numHashes, numBuckets, seed);
+      image[0] = c.toByteArray();
+      final CountMinSketch d = CountMinSketch.deserialize(image[0], seed);
+      d.getEstimate(42L);
+      d.getUpperBound(42L);
+      d.toByteArray();
+    });
+    assertTrue(allocated < (1 << 20), "allocated " + allocated);
+
+    final CountMinSketch d = CountMinSketch.deserialize(image[0], seed);
+    assertTrue(d.isEmpty());
+    assertEquals(d.getNumHashes_(), (byte) numHashes);
+    assertEquals(d.getNumBuckets_(), numBuckets);
+    assertEquals(d.getEstimate(42L), 0);
+    assertEquals(d.toByteArray(), image[0]);
+  }
+
+  @Test
+  public void emptySketchAllocatesOnFirstUpdateOrMerge() {
+    final long seed = 1234567;
+    final CountMinSketch full = new CountMinSketch(3, 100, seed);
+    full.update(1L, 5);
+    full.update(2L, 3);
+    final byte[] emptyBytes = new CountMinSketch(3, 100, seed).toByteArray();
+
+    // update an empty sketch read from an image
+    final CountMinSketch a = CountMinSketch.deserialize(emptyBytes, seed);
+    a.update(1L, 5);
+    a.update(2L, 3);
+    assertEquals(a.toByteArray(), full.toByteArray());
+
+    // merge into an empty sketch, and merge an empty sketch in
+    final CountMinSketch b = CountMinSketch.deserialize(emptyBytes, seed);
+    b.merge(CountMinSketch.deserialize(emptyBytes, seed));
+    assertTrue(b.isEmpty());
+    assertEquals(b.toByteArray(), emptyBytes);
+    b.merge(full);
+    assertEquals(b.toByteArray(), full.toByteArray());
+    b.merge(CountMinSketch.deserialize(emptyBytes, seed));
+    assertEquals(b.toByteArray(), full.toByteArray());
+    assertEquals(b.getEstimate(1L), 5);
+  }
 }
