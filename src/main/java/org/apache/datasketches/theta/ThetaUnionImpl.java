@@ -40,6 +40,7 @@ import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.ResizeFactor;
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.common.Util;
+import org.apache.datasketches.hash.UpdateHash;
 import org.apache.datasketches.thetacommon.HashOperations;
 
 /**
@@ -351,6 +352,11 @@ final class ThetaUnionImpl extends ThetaUnion {
   @Override
   public void update(final long[] data) {
     gadget_.update(data);
+  }
+
+  @Override
+  public void update(final UpdateHash hash) {
+    gadget_.update(hash);
   }
 
   //Restricted
