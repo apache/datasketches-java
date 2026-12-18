@@ -190,6 +190,8 @@ final class HeapCompactDoublesSketch extends CompactQuantilesDoublesSketch {
     //Forward compatibility from SerVer = 1 :
     final boolean srcIsCompact = (serVer == 2) || ((flags & (COMPACT_FLAG_MASK | READ_ONLY_FLAG_MASK)) > 0);
 
+    ClassicUtil.checkN(n);
+
     HeapUpdateDoublesSketch.checkHeapSegCapacity(k, n, srcIsCompact, serVer, segCapBytes);
 
     //set class members by computing them

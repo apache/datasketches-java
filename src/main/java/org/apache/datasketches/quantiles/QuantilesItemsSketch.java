@@ -547,6 +547,7 @@ public final class QuantilesItemsSketch<T> implements QuantilesGenericAPI<T> {
     // this method only uses the base buffer part of the combined buffer
 
     if (item == null) { return; }
+    final long newN = ClassicUtil.updatedN(n_); //check before anything changes
     //compare first, but change nothing until the item has been fully processed,
     //so that an exception leaves the sketch as it was
     final boolean isNewMax = (maxItem_ == null) || (comparator_.compare(item, maxItem_) > 0);
@@ -557,11 +558,11 @@ public final class QuantilesItemsSketch<T> implements QuantilesGenericAPI<T> {
     }
     combinedBuffer_[baseBufferCount_] = item; //not counted yet
     if ((baseBufferCount_ + 1) == (2 * k_)) {
-      ItemsUtil.processFullBaseBuffer(this, n_ + 1); //empties the base buffer
+      ItemsUtil.processFullBaseBuffer(this, newN); //empties the base buffer
     } else {
       baseBufferCount_++;
     }
-    n_++;
+    n_ = newN;
     if (isNewMax) { maxItem_ = item; }
     if (isNewMin) { minItem_ = item; }
     classicQisSV = null;

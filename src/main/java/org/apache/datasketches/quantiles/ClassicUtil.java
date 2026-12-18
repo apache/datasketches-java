@@ -39,6 +39,7 @@ import java.lang.foreign.MemorySegment;
 
 import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.SketchesArgumentException;
+import org.apache.datasketches.common.SketchesStateException;
 
 /**
  * Utilities for the classic quantiles sketches and independent of the type.
@@ -192,6 +193,44 @@ public final class ClassicUtil {
     final int flags = extractFlags(srcSeg);
     final int compactFlags = COMPACT_FLAG_MASK;
     return ((flags & compactFlags) > 0);
+  }
+
+  /**
+   * Checks the N read from an image.
+   * @param n the N read from the image
+   * @throws SketchesArgumentException if N is negative
+   */
+  static void checkN(final long n) {
+    if (n < 0) {
+      throw new SketchesArgumentException("Possible corruption: N must not be negative: " + n);
+    }
+  }
+
+  /**
+   * Returns the N of a merge, checked before the merge changes anything.
+   * @param tgtN the N of the target sketch
+   * @param srcN the N of the source sketch
+   * @return tgtN + srcN
+   * @throws SketchesArgumentException if the merged N would exceed Long.MAX_VALUE
+   */
+  static long mergedN(final long tgtN, final long srcN) {
+    if (srcN > (Long.MAX_VALUE - tgtN)) {
+      throw new SketchesArgumentException("The merged N would exceed Long.MAX_VALUE: " + tgtN + " + " + srcN);
+    }
+    return tgtN + srcN;
+  }
+
+  /**
+   * Returns N + 1 for an update, checked before the update changes anything.
+   * @param n the current N of the sketch
+   * @return n + 1
+   * @throws SketchesStateException if the sketch already has N equal to Long.MAX_VALUE
+   */
+  static long updatedN(final long n) {
+    if (n == Long.MAX_VALUE) {
+      throw new SketchesStateException("N would exceed Long.MAX_VALUE");
+    }
+    return n + 1;
   }
 
   /**
