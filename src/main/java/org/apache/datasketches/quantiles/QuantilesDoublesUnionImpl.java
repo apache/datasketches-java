@@ -295,6 +295,7 @@ final class QuantilesDoublesUnionImpl extends QuantilesDoublesUnion {
       case 3: { //myQS = empty/valid, other = valid; merge
         assert other != null;
         assert myQS != null;
+        ClassicUtil.mergedN(myQS.getN(), other.getN()); //check before anything changes
         if (!other.isEstimationMode()) { //other is exact, stream items in
           ret = myQS;
           // exact mode, only need copy base buffer

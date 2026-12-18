@@ -74,7 +74,7 @@ final class DoublesMergeImpl {
     //The remainder of this code is for the case where the k's are equal
 
     final DoublesSketchAccessor srcSketchBuf = DoublesSketchAccessor.wrap(src, false);
-    final long nFinal = tgtN + srcN;
+    final long nFinal = ClassicUtil.mergedN(tgtN, srcN);
 
     for (int i = 0; i < srcSketchBuf.numItems(); i++) { // update only the base buffer
       tgt.update(srcSketchBuf.get(i));
@@ -159,7 +159,7 @@ final class DoublesMergeImpl {
     if (src.isEmpty()) { return; }
 
     final DoublesSketchAccessor srcSketchBuf = DoublesSketchAccessor.wrap(src, false);
-    final long nFinal = tgtN + src.getN();
+    final long nFinal = ClassicUtil.mergedN(tgtN, src.getN());
 
     for (int i = 0; i < srcSketchBuf.numItems(); i++) { // update only the base buffer
       tgt.update(srcSketchBuf.get(i));

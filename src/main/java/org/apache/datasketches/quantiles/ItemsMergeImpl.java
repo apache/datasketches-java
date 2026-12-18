@@ -76,7 +76,7 @@ final class ItemsMergeImpl {
     //The remainder of this code is for the case where the k's are equal
 
     final Object[] srcCombBuf     = src.getCombinedBuffer();
-    final long nFinal = tgtN + srcN;
+    final long nFinal = ClassicUtil.mergedN(tgtN, srcN);
 
     //allocate everything first, so that an OutOfMemoryError leaves the target as it was
     growForMerge(tgt, nFinal);
@@ -166,7 +166,7 @@ final class ItemsMergeImpl {
     final Object[] sourceLevels     = src.getCombinedBuffer(); // aliasing is a bit dangerous
     final Object[] sourceBaseBuffer = src.getCombinedBuffer(); // aliasing is a bit dangerous
 
-    final long nFinal = tgt.getN() + src.getN();
+    final long nFinal = ClassicUtil.mergedN(tgt.getN(), src.getN());
 
     //allocate everything first, so that an OutOfMemoryError leaves the target as it was
     growForMerge(tgt, nFinal);
