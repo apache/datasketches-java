@@ -28,6 +28,7 @@ import java.util.Arrays;
 
 import org.apache.datasketches.common.AllocationTracker;
 import org.apache.datasketches.common.ByteArrayUtil;
+import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.testng.annotations.Test;
 
@@ -165,6 +166,58 @@ public class ReqCorruptImageTest {
             () -> ReqSketch.heapify(MemorySegment.ofArray(bytes)));
         assertTrue(e.getMessage().contains("exceeds Long.MAX_VALUE"), e.getMessage());
       }
+    }
+  }
+
+  //An estimation-mode image with two levels holding c0 and c1 items, and N equal to their total weight.
+  private static byte[] twoLevelImage(final int c0, final int c1) {
+    final int[] counts = {c0, c1};
+    final byte[] bytes = new byte[24 + (2 * COMPACTOR_HEADER_BYTES) + ((c0 + c1) * Float.BYTES)];
+    bytes[0] = 4; //preInts
+    bytes[1] = 1; //serVer
+    bytes[2] = (byte) Family.REQ.getID();
+    bytes[3] = (byte) (8 | 32); //HRA, level 0 sorted
+    ByteArrayUtil.putShortLE(bytes, 4, (short) 12); //k
+    bytes[NUM_COMPACTORS_BYTE] = 2;
+    ByteArrayUtil.putLongLE(bytes, EST_N_LONG, c0 + (2L * c1));
+    ByteArrayUtil.putFloatLE(bytes, 16, 1f); //min
+    ByteArrayUtil.putFloatLE(bytes, 20, c0 + c1); //max
+    int off = 24;
+    float item = 1f;
+    for (int lvl = 0; lvl < 2; lvl++) {
+      ByteArrayUtil.putLongLE(bytes, off, 0L);          //state
+      ByteArrayUtil.putFloatLE(bytes, off + 8, 12f);    //sectionSize = k
+      bytes[off + 12] = (byte) lvl;                     //lgWeight
+      bytes[off + 13] = 3;                              //numSections
+      ByteArrayUtil.putIntLE(bytes, off + 16, counts[lvl]); //count
+      off += COMPACTOR_HEADER_BYTES;
+      for (int i = 0; i < counts[lvl]; i++) {
+        ByteArrayUtil.putFloatLE(bytes, off, item++);
+        off += Float.BYTES;
+      }
+    }
+    return bytes;
+  }
+
+  //A sketch with N <= MIN_K has one level, so an image with more levels and such an N is corrupt.
+  @Test
+  public void checkMoreThanOneLevelWithSmallN() {
+    for (final int[] counts : new int[][] {{0, 1}, {1, 1}, {2, 1}, {0, 2}}) { //N = 2, 3, 4, 4
+      final byte[] bytes = twoLevelImage(counts[0], counts[1]);
+      checkRejected(bytes);
+      final SketchesArgumentException e = expectThrows(SketchesArgumentException.class,
+          () -> ReqSketch.heapify(MemorySegment.ofArray(bytes)));
+      assertTrue(e.getMessage().contains("must have N greater than"), e.getMessage());
+    }
+    //N = 5 with two levels: the N check passes, and the sketch serializes in estimation form
+    final ReqSketch sk = ReqSketch.heapify(MemorySegment.ofArray(twoLevelImage(1, 2)));
+    assertEquals(sk.getN(), 5);
+    assertEquals(ReqSketch.heapify(MemorySegment.ofArray(sk.toByteArray())).getN(), 5);
+    //real sketches with N <= MIN_K still round-trip
+    for (int n = 1; n <= ReqSketch.MIN_K; n++) {
+      final ReqSketch s = ReqSketch.heapify(MemorySegment.ofArray(image(n)));
+      assertEquals(s.getN(), n);
+      assertEquals(ReqSketch.heapify(MemorySegment.ofArray(s.toByteArray())).getN(), n);
     }
   }
 
