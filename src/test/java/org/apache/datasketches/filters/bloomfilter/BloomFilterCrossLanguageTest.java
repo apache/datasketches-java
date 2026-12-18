@@ -19,6 +19,7 @@
 
 package org.apache.datasketches.filters.bloomfilter;
 
+import static org.apache.datasketches.common.Util.DEFAULT_UPDATE_SEED;
 import static org.apache.datasketches.common.UtilityIO.CHECK_CPP_FILES;
 import static org.apache.datasketches.common.UtilityIO.CHECK_GO_FILES;
 import static org.apache.datasketches.common.UtilityIO.CHECK_JAVA_FILES;
@@ -46,7 +47,7 @@ public class BloomFilterCrossLanguageTest {
     for (final int n : nArr) {
       for (final short numHashes : hArr) {
         final long configBits = Math.max(n, 1000L); // so empty still has valid bit size
-        final BloomFilter bf = BloomFilterBuilder.createBySize(configBits, numHashes);
+        final BloomFilter bf = BloomFilterBuilder.createBySize(configBits, numHashes, DEFAULT_UPDATE_SEED);
         for (int i = 0; i < (n / 10); ++i) {
           bf.update(i);
         }
