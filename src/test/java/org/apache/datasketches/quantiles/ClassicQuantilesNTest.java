@@ -72,8 +72,8 @@ public class ClassicQuantilesNTest {
   }
 
   @Test
-  public void negativeNRejected() {
-    for (final long n : new long[] {-1L, -256L, Long.MIN_VALUE}) {
+  public void nonEmptyImageWithNBelowOneRejected() {
+    for (final long n : new long[] {0L, -1L, -256L, Long.MIN_VALUE}) {
       //large enough for any item count the capacity checks could ask for
       final byte[] compact = compactImage(K, n, 64 * K);
       final byte[] updatable = new byte[1 << 20];
@@ -82,18 +82,19 @@ public class ClassicQuantilesNTest {
       ByteArrayUtil.putLongLE(updatable, PreambleUtil.N_LONG, n);
       for (final byte[] bytes : new byte[][] {compact, updatable}) {
         final MemorySegment seg = MemorySegment.ofArray(bytes);
-        checkNegative(() -> QuantilesDoublesSketch.heapify(seg));
-        checkNegative(() -> UpdatableQuantilesDoublesSketch.heapify(seg));
+        checkNRejected(() -> QuantilesDoublesSketch.heapify(seg));
+        checkNRejected(() -> UpdatableQuantilesDoublesSketch.heapify(seg));
       }
-      checkNegative(() -> QuantilesDoublesSketch.wrap(MemorySegment.ofArray(compact)));
-      checkNegative(() -> QuantilesDoublesSketch.writableWrap(MemorySegment.ofArray(updatable)));
-      checkNegative(() -> UpdatableQuantilesDoublesSketch.wrap(MemorySegment.ofArray(updatable)));
+      checkNRejected(() -> QuantilesDoublesSketch.wrap(MemorySegment.ofArray(compact)));
+      checkNRejected(() -> QuantilesDoublesSketch.writableWrap(MemorySegment.ofArray(updatable)));
+      checkNRejected(() -> UpdatableQuantilesDoublesSketch.wrap(MemorySegment.ofArray(updatable)));
+      checkNRejected(() -> items(K, n, 64 * K));
     }
   }
 
-  private static void checkNegative(final org.testng.Assert.ThrowingRunnable r) {
+  private static void checkNRejected(final org.testng.Assert.ThrowingRunnable r) {
     final SketchesArgumentException e = expectThrows(SketchesArgumentException.class, r);
-    assertTrue(e.getMessage().contains("N must not be negative"), e.getMessage());
+    assertTrue(e.getMessage().contains("N of a non-empty image must be at least 1"), e.getMessage());
   }
 
   @Test

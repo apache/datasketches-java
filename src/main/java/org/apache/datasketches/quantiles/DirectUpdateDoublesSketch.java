@@ -141,7 +141,7 @@ final class DirectUpdateDoublesSketch extends UpdatableQuantilesDoublesSketch {
     checkDirectFlags(flags); //Cannot be compact
     checkK(k);
     checkCompact(serVer, flags);
-    ClassicUtil.checkN(n);
+    if (!empty) { ClassicUtil.checkN(n); }
     checkDirectSegCapacity(k, n, segCap);
     checkEmptyAndN(empty, n);
 

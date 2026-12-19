@@ -196,13 +196,13 @@ public final class ClassicUtil {
   }
 
   /**
-   * Checks the N read from an image.
+   * Checks the N read from an image that is not flagged as empty.
    * @param n the N read from the image
-   * @throws SketchesArgumentException if N is negative
+   * @throws SketchesArgumentException if N is less than one
    */
   static void checkN(final long n) {
-    if (n < 0) {
-      throw new SketchesArgumentException("Possible corruption: N must not be negative: " + n);
+    if (n < 1) {
+      throw new SketchesArgumentException("Possible corruption: N of a non-empty image must be at least 1: " + n);
     }
   }
 

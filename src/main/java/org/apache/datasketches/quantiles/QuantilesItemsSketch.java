@@ -219,6 +219,7 @@ public final class QuantilesItemsSketch<T> implements QuantilesGenericAPI<T> {
 
     //Not empty, must have valid preamble + min, max
     final long n = extractN(srcSeg);
+    ClassicUtil.checkN(n);
 
     //can't check the exact MemorySegment capacity here, not enough information
     final int extra = 2; //for min, max
@@ -226,7 +227,7 @@ public final class QuantilesItemsSketch<T> implements QuantilesGenericAPI<T> {
     //No serialized item takes less than one bit (booleans are packed 8 per byte),
     //so the image bounds the number of items before the buffer is allocated.
     final long itemsBytes = segCapBytes - ((long) preambleLongs * Long.BYTES);
-    if ((n < 0) || ((long) numSegItems > (8L * itemsBytes))) {
+    if ((long) numSegItems > (8L * itemsBytes)) {
       throw new SketchesArgumentException("Possible corruption: n = " + n + " requires " + numSegItems
           + " items, but only " + itemsBytes + " bytes remain");
     }

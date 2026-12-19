@@ -156,7 +156,7 @@ final class DirectCompactDoublesSketch extends CompactQuantilesDoublesSketch {
     DoublesUtil.checkDoublesSerVer(serVer, MIN_DIRECT_DOUBLES_SER_VER);
     checkCompact(serVer, flags);
     checkK(k);
-    ClassicUtil.checkN(n);
+    if (!empty) { ClassicUtil.checkN(n); }
     checkDirectSegCapacity(k, n, segCap);
     DirectUpdateDoublesSketch.checkEmptyAndN(empty, n);
 
