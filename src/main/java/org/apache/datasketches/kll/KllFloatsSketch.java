@@ -32,6 +32,7 @@ import java.util.Objects;
 import org.apache.datasketches.common.ArrayOfItemsSerDe;
 import org.apache.datasketches.common.MemorySegmentRequest;
 import org.apache.datasketches.common.SketchesArgumentException;
+import org.apache.datasketches.common.SketchesStateException;
 import org.apache.datasketches.quantilescommon.FloatsSketchSortedView;
 import org.apache.datasketches.quantilescommon.QuantileSearchCriteria;
 import org.apache.datasketches.quantilescommon.QuantilesFloatsAPI;
@@ -325,10 +326,16 @@ public abstract class KllFloatsSketch extends KllSketch implements QuantilesFloa
 
   //SINGLE UPDATE
 
+  /**
+   * {@inheritDoc}
+   *
+   * @throws SketchesStateException if N is already {@link Long#MAX_VALUE}. The sketch is unchanged.
+   */
   @Override
   public void update(final float item) {
     if (Float.isNaN(item)) { return; } //ignore
     if (readOnly) { throw new SketchesArgumentException(TGT_IS_READ_ONLY_MSG); }
+    checkNIncrease(1); //before anything changes
     ensureCapacity(); //first use allocates, before anything changes
     updateFloat(this, item);
     floatsSV = null;
@@ -372,11 +379,13 @@ public abstract class KllFloatsSketch extends KllSketch implements QuantilesFloa
    * Weighted update. Updates this sketch with the given item the number of times specified by the given integer weight.
    * @param item the item to be repeated. NaNs are ignored.
    * @param weight the number of times the update of item is to be repeated. It must be &ge; one.
+   * @throws SketchesStateException if the update would take N past {@link Long#MAX_VALUE}. The sketch is unchanged.
    */
   public void update(final float item, final long weight) {
     if (Float.isNaN(item)) { return; } //ignore
     if (readOnly) { throw new SketchesArgumentException(TGT_IS_READ_ONLY_MSG); }
     if (weight < 1L) { throw new SketchesArgumentException("Weight is less than one."); }
+    checkNIncrease(weight); //before anything changes
     ensureCapacity(); //first use allocates, before anything changes
     if (weight == 1L) { updateFloat(this, item); }
     else if (weight < levelsArr[0]) {
@@ -398,10 +407,13 @@ public abstract class KllFloatsSketch extends KllSketch implements QuantilesFloa
    * @param items the vector of items
    * @param offset the starting index of the items[] array
    * @param length the number of items
+   * @throws SketchesStateException if N plus length, NaNs included, would exceed {@link Long#MAX_VALUE}.
+   * The sketch is unchanged.
    */
   public void update(final float[] items, final int offset, final int length) {
     if (readOnly) { throw new SketchesArgumentException(TGT_IS_READ_ONLY_MSG); }
     if (length == 0) { return; }
+    checkNIncrease(length); //before anything changes
     ensureCapacity(); //first use allocates, before anything changes
     if (!hasNaN(items, offset, length)) {
       updateFloat(items, offset, length); //fast path

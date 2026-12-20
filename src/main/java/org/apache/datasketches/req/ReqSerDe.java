@@ -197,6 +197,11 @@ class ReqSerDe {
           compactors.add(compactor.reqCompactor);
         }
         checkTotalN(totalN, compactors);
+        // A sketch with N <= MIN_K never compacts, so it has one level and serializes as raw items.
+        if (totalN <= ReqSketch.MIN_K) {
+          throw new SketchesArgumentException("Possible corruption: an image with " + numCompactors
+              + " levels must have N greater than " + ReqSketch.MIN_K + ": " + totalN);
+        }
         final ReqSketch sk = new ReqSketch(k, hra, totalN, minItem, maxItem, compactors);
         sk.setMaxNomSize(sk.computeMaxNomSize());
         sk.setRetainedItems(sk.computeTotalRetainedItems());

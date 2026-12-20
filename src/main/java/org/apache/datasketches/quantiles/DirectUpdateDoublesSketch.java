@@ -141,6 +141,7 @@ final class DirectUpdateDoublesSketch extends UpdatableQuantilesDoublesSketch {
     checkDirectFlags(flags); //Cannot be compact
     checkK(k);
     checkCompact(serVer, flags);
+    if (!empty) { ClassicUtil.checkN(n); }
     checkDirectSegCapacity(k, n, segCap);
     checkEmptyAndN(empty, n);
 
@@ -190,6 +191,8 @@ final class DirectUpdateDoublesSketch extends UpdatableQuantilesDoublesSketch {
   public void update(final double dataItem) {
     if (Double.isNaN(dataItem)) { return; }
     if (seg_.isReadOnly()) { throw new SketchesReadOnlyException("This sketch is read only."); }
+    final long curN = getN();
+    final long newN = ClassicUtil.updatedN(curN); //check before anything changes
     final int curBBCount = getBaseBufferCount();
     final int newBBCount = curBBCount + 1; //derived, not stored
 
@@ -199,9 +202,6 @@ final class DirectUpdateDoublesSketch extends UpdatableQuantilesDoublesSketch {
       //unlike the heap sketch, this will grow the base buffer immediately to full size.
       seg_ = growCombinedSegBuffer(2 * getK());
     }
-
-    final long curN = getN();
-    final long newN = curN + 1;
 
     if (curN == 0) { //set min and max quantiles
       putMaxItem(dataItem);

@@ -156,6 +156,8 @@ final class HeapUpdateDoublesSketch extends UpdatableQuantilesDoublesSketch {
     //Forward compatibility from SerVer = 1 :
     final boolean srcIsCompact = (serVer == 2) || ((flags & COMPACT_FLAG_MASK) > 0);
 
+    ClassicUtil.checkN(n);
+
     checkHeapSegCapacity(k, n, srcIsCompact, serVer, segCapBytes);
 
     //set class members by computing them
@@ -221,6 +223,7 @@ final class HeapUpdateDoublesSketch extends UpdatableQuantilesDoublesSketch {
   @Override
   public void update(final double dataItem) {
     if (Double.isNaN(dataItem)) { return; }
+    final long newN = ClassicUtil.updatedN(n_); //check before anything changes
 
     if (n_ == 0) {
       putMaxItem(dataItem);
@@ -233,7 +236,6 @@ final class HeapUpdateDoublesSketch extends UpdatableQuantilesDoublesSketch {
     //don't increment n_ and baseBufferCount_ yet
     final int curBBCount = baseBufferCount_;
     final int newBBCount = curBBCount + 1;
-    final long newN = n_ + 1;
 
     final int combBufItemCap = combinedBuffer_.length;
     if (newBBCount > combBufItemCap) { //newBBCount can never be > 2 * k

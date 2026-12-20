@@ -45,6 +45,7 @@ import org.apache.datasketches.common.ArrayOfItemsSerDe;
 import org.apache.datasketches.common.MemorySegmentRequest;
 import org.apache.datasketches.common.MemorySegmentStatus;
 import org.apache.datasketches.common.SketchesArgumentException;
+import org.apache.datasketches.common.SketchesStateException;
 import org.apache.datasketches.quantilescommon.QuantilesAPI;
 
 /*
@@ -455,6 +456,19 @@ public abstract class KllSketch implements QuantilesAPI, MemorySegmentStatus {
   abstract MemorySegment getMemorySegment();
 
   abstract void incN(int increment);
+
+  /**
+   * Checks that an update adding the given number of items leaves N at most Long.MAX_VALUE.
+   * It is called before the update changes anything.
+   * @param increase the number of items the update adds, at least one
+   * @throws SketchesStateException if N would exceed Long.MAX_VALUE
+   */
+  final void checkNIncrease(final long increase) {
+    final long n = getN();
+    if (increase > (Long.MAX_VALUE - n)) {
+      throw new SketchesStateException("N would exceed Long.MAX_VALUE: " + n + " + " + increase);
+    }
+  }
 
   final boolean isCompactSingleItem() {
     return hasMemorySegment() && (sketchStructure == COMPACT_SINGLE) && (getN() == 1);
