@@ -46,14 +46,17 @@ public class ThetaSketchSegmentHelpersTest {
 
   @Test
   public void everyFormMatchesTheSketch() {
-    for (final int n : new int[] {0, 1, 2, 10, 63, 64, 65, 1000, 100_000}) {
-      final UpdatableThetaSketch sk = UpdatableThetaSketch.builder().setNominalEntries(64).build();
-      for (int i = 0; i < n; i++) { sk.update(i); }
-      final CompactThetaSketch compact = sk.compact();
-      check(sk.toByteArray(), sk);
-      check(compact.toByteArray(), compact);
-      check(sk.compact(false, null).toByteArray(), compact);
-      check(compact.toByteArrayCompressed(), compact);
+    //The largest retained counts of these sizes take 1, 2 and 3 bytes in the compressed form.
+    for (final int k : new int[] {64, 4096, 1 << 17}) {
+      for (final int n : new int[] {0, 1, 2, 10, 63, 64, 65, 1000, 100_000, 1_000_000}) {
+        final UpdatableThetaSketch sk = UpdatableThetaSketch.builder().setNominalEntries(k).build();
+        for (int i = 0; i < n; i++) { sk.update(i); }
+        final CompactThetaSketch compact = sk.compact();
+        check(sk.toByteArray(), sk);
+        check(compact.toByteArray(), compact);
+        check(sk.compact(false, null).toByteArray(), compact);
+        check(compact.toByteArrayCompressed(), compact);
+      }
     }
   }
 }
