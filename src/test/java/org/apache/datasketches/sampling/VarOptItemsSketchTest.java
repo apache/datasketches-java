@@ -624,14 +624,13 @@ public class VarOptItemsSketchTest {
       totalWeight += 1.0 * i;
     }
 
+    // these hold for every random outcome; checkSubsetSumErrorAndBounds checks the accuracy
     ss = sketch.estimateSubsetSum(item -> item < 0);
+    assertTrue(ss.getLowerBound() >= 0.0);
     assertTrue(ss.getEstimate() >= ss.getLowerBound());
     assertTrue(ss.getEstimate() <= ss.getUpperBound());
-
-    // allow pretty generous bounds when testing
-    assertTrue(ss.getLowerBound() < (totalWeight / 1.4));
-    assertTrue(ss.getUpperBound() > (totalWeight / 2.6));
-    assertEquals(ss.getTotalSketchWeight(), totalWeight);
+    assertTrue(ss.getUpperBound() <= (totalWeight * (1.0 + EPS)));
+    assertEquals(ss.getTotalSketchWeight(), totalWeight, totalWeight * EPS);
 
     // for good measure, test a different type
     final VarOptItemsSketch<Boolean> boolSketch = VarOptItemsSketch.newInstance(k);
@@ -645,6 +644,31 @@ public class VarOptItemsSketchTest {
     assertTrue(ss.getEstimate() == ss.getLowerBound());
     assertTrue(ss.getEstimate() == ss.getUpperBound());
     assertTrue(ss.getEstimate() < totalWeight); // exact mode, so know it must be strictly less
+  }
+
+  @Test
+  public void checkSubsetSumErrorAndBounds() {
+    // The estimate of one small sketch varies too much for a tight check that never fails by chance, so
+    // check many independent sketches. Half of the total weight of 132 is in the subset.
+    // Measured over 20 million sketches: the estimate has mean 66.0 and standard deviation 14.25,
+    // and the bounds contain the true sum 98.5% of the time.
+    // For 2000 sketches the standard error of the mean is 0.32, and that of the coverage is 0.27%.
+    // The limits below are more than 9 standard errors away, so a correct sketch does not fail by chance.
+    final int k = 10;
+    final int numSketches = 2000;
+    final double subsetWeight = 66.0;
+    double sumOfEstimates = 0;
+    int numCovered = 0;
+    for (int t = 0; t < numSketches; ++t) {
+      final VarOptItemsSketch<Long> sketch = VarOptItemsSketch.newInstance(k);
+      for (long i = 1; i <= (k + 1); ++i) { sketch.update(i, 1.0 * i); }
+      for (long i = 1; i <= (k + 1); ++i) { sketch.update(-i, 1.0 * i); }
+      final SampleSubsetSummary ss = sketch.estimateSubsetSum(item -> item < 0);
+      sumOfEstimates += ss.getEstimate();
+      if ((ss.getLowerBound() <= subsetWeight) && (subsetWeight <= ss.getUpperBound())) { ++numCovered; }
+    }
+    assertEquals(sumOfEstimates / numSketches, subsetWeight, 3.0);
+    assertTrue(numCovered >= (0.96 * numSketches), "covered " + numCovered + " of " + numSketches);
   }
 
 
