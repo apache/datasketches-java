@@ -457,4 +457,68 @@ public class HllCorruptImageTest {
       }
     }
   }
+
+  private static final int CUR_MIN_BYTE = 6;
+  private static final int REBUILD_FLAG_MASK = 32;
+
+  @Test
+  public void checkNumAtCurMinMatchesRegisters() {
+    for (final TgtHllType type : TgtHllType.values()) {
+      for (final int n : new int[] {600, 200_000}) { //with and without zero registers
+        for (final boolean compact : new boolean[] {true, false}) {
+          final byte[] valid = image(sketch(type, n), compact);
+          final int num = ByteArrayUtil.getIntLE(valid, NUM_AT_CUR_MIN_INT);
+          for (final int bad : new int[] {0, num - 1, num + 1, 1 << 12}) {
+            if ((bad == num) || (bad < 0)) { continue; }
+            final byte[] bytes = valid.clone();
+            ByteArrayUtil.putIntLE(bytes, NUM_AT_CUR_MIN_INT, bad);
+            checkCorrupt(bytes, "stored registers are zero");
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  public void checkHll4CurMinIsTheMinimum() {
+    //every register raised by one: no register is at curMin
+    final byte[] bytes = image(sketch(TgtHllType.HLL_4, 600), true);
+    for (int slot = 0; slot < (1 << 12); slot++) { setNibble(bytes, slot, 1); }
+    ByteArrayUtil.putIntLE(bytes, NUM_AT_CUR_MIN_INT, 0);
+    ByteArrayUtil.putIntLE(bytes, AUX_COUNT_INT, 0);
+    checkCorrupt(bytes, "stored registers are zero");
+  }
+
+  @Test
+  public void checkCurMinAboveZeroInHll6AndHll8() {
+    for (final TgtHllType type : new TgtHllType[] {TgtHllType.HLL_6, TgtHllType.HLL_8}) {
+      //as a union result of an earlier version: no zero registers, and a numAtCurMin that is out of date
+      final HllSketch sk = sketch(type, 200_000);
+      final byte[] bytes = image(sk, false);
+      bytes[CUR_MIN_BYTE] = 1;
+      ByteArrayUtil.putIntLE(bytes, NUM_AT_CUR_MIN_INT, 7);
+      assertEquals(HllSketch.heapify(bytes).getCompositeEstimate(), sk.getCompositeEstimate());
+      assertEquals(HllSketch.wrap(MemorySegment.ofArray(bytes)).getCompositeEstimate(), sk.getCompositeEstimate());
+      //with zero registers curMin must be 0
+      final byte[] zeros = image(sketch(type, 600), false);
+      zeros[CUR_MIN_BYTE] = 1;
+      checkCorrupt(zeros, "stored registers are zero");
+    }
+  }
+
+  @Test
+  public void checkRebuildFlagSkipsNumAtCurMin() {
+    //the fields of a flagged HLL_8 image are recomputed; HLL_4 and HLL_6 images are never recomputed
+    for (final TgtHllType type : TgtHllType.values()) {
+      final HllSketch sk = sketch(type, 600);
+      final byte[] bytes = image(sk, false);
+      bytes[FLAGS_BYTE] |= REBUILD_FLAG_MASK;
+      ByteArrayUtil.putIntLE(bytes, NUM_AT_CUR_MIN_INT, 5);
+      if (type == TgtHllType.HLL_8) {
+        assertEquals(HllSketch.heapify(bytes).getCompositeEstimate(), sk.getCompositeEstimate());
+      } else {
+        checkCorrupt(bytes, "stored registers are zero");
+      }
+    }
+  }
 }

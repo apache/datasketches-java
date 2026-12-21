@@ -116,7 +116,7 @@ final class DirectHll6Array extends DirectHllArray {
   }
 
   //off-heap / direct
-  private static int get6Bit(final MemorySegment seg, final int offsetBytes, final int slotNo) {
+  static int get6Bit(final MemorySegment seg, final int offsetBytes, final int slotNo) {
     final int startBit = slotNo * 6;
     final int shift = startBit & 0X7;
     final int byteIdx = (startBit >>> 3) + offsetBytes;
