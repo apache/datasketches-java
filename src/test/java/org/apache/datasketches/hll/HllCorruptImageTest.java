@@ -39,6 +39,7 @@ public class HllCorruptImageTest {
   private static final int LG_ARR_BYTE = 4;
   private static final int LIST_COUNT_BYTE = 6;
   private static final int HASH_SET_COUNT_INT = 8;
+  private static final int NUM_AT_CUR_MIN_INT = 32;
   private static final int AUX_COUNT_INT = 36;
   private static final int SET_ARR_START = 12;
 
@@ -429,5 +430,31 @@ public class HllCorruptImageTest {
     ByteArrayUtil.putIntLE(bytes, empty, ByteArrayUtil.getIntLE(bytes, off));
     ByteArrayUtil.putIntLE(bytes, off, 0);
     checkCorrupt(bytes, "misplaced");
+  }
+
+  @Test
+  public void checkHll4AuxSlotOutOfRange() {
+    //slot A + K has the same low lgK bits as slot A
+    for (final boolean compact : new boolean[] {true, false}) {
+      final byte[] bytes = image(hll4WithAux(), compact);
+      final int off = auxEntryOffset(bytes, AUX_SLOT_A);
+      ByteArrayUtil.putIntLE(bytes, off, HllUtil.pair(AUX_SLOT_A + (1 << 12), 40));
+      checkCorrupt(bytes, "does not match the registers");
+    }
+  }
+
+  @Test
+  public void checkNumAtCurMinRange() {
+    for (final TgtHllType type : TgtHllType.values()) {
+      for (final int n : new int[] {600, 200_000}) { //with and without zero registers
+        for (final boolean compact : new boolean[] {true, false}) {
+          for (final int num : new int[] {-1, Integer.MIN_VALUE, (1 << 12) + 1, Integer.MAX_VALUE}) {
+            final byte[] bytes = image(sketch(type, n), compact);
+            ByteArrayUtil.putIntLE(bytes, NUM_AT_CUR_MIN_INT, num);
+            checkCorrupt(bytes, "numAtCurMin");
+          }
+        }
+      }
+    }
   }
 }

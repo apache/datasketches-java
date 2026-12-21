@@ -40,6 +40,7 @@ import static org.apache.datasketches.hll.PreambleUtil.extractInt;
 import static org.apache.datasketches.hll.PreambleUtil.extractLgArr;
 import static org.apache.datasketches.hll.PreambleUtil.extractLgK;
 import static org.apache.datasketches.hll.PreambleUtil.extractListCount;
+import static org.apache.datasketches.hll.PreambleUtil.extractNumAtCurMin;
 import static org.apache.datasketches.hll.PreambleUtil.extractPreInts;
 import static org.apache.datasketches.hll.PreambleUtil.extractSerVer;
 import static org.apache.datasketches.hll.PreambleUtil.extractTgtHllType;
@@ -181,6 +182,10 @@ final class HllUtil {
       final int lgArr = extractLgArr(seg);
       if ((auxCount < 0) || (auxCount > (1 << lgK)) || ((auxCount > 0) && (lgArr > lgK))) {
         throw new SketchesArgumentException("Possible Corruption: aux count " + auxCount + ", lgArr " + lgArr);
+      }
+      final int numAtCurMin = extractNumAtCurMin(seg);
+      if ((numAtCurMin < 0) || (numAtCurMin > (1 << lgK))) {
+        throw new SketchesArgumentException("Possible Corruption: numAtCurMin " + numAtCurMin + " for lgK " + lgK);
       }
       if (checkSetLimits && (extractTgtHllType(seg) == TgtHllType.HLL_4)) { checkHll4Aux(seg, lgK, auxCount); }
     }
