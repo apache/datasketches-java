@@ -148,7 +148,9 @@ public class TDigestDoubleSerializationTest {
 
   @Test(dataProvider = "formats")
   public void nonpositiveWeights(final boolean compat, final boolean isFloat) {
-    for (final double weight : new double[] {0, -1}) {
+    //the (float, int) format has no negative weights, see floatFormatWeightsAreUnsigned
+    final double[] invalid = (isFloat && !compat) ? new double[] {0} : new double[] {0, -1};
+    for (final double weight : invalid) {
       assertInvalid(serialize(compat, isFloat, 0, 1,
           new double[] {0, 1}, new double[] {weight, 1}, new double[0]), isFloat);
     }
@@ -217,6 +219,32 @@ public class TDigestDoubleSerializationTest {
     assertThrows(ArithmeticException.class, () -> td.merge(td));
     assertEquals(td.toByteArray(), before);
     assertEquals(other.getTotalWeight(), 1);
+  }
+
+  // The (float, int) format stores centroid weights as unsigned 32-bit integers.
+  @Test
+  public void floatFormatWeightsAreUnsigned() {
+    final long maxInt = Integer.MAX_VALUE;
+    final long maxUnsigned = (1L << 32) - 1;
+    final double[] means = {0, 5, 10};
+    for (final long weight : new long[] {maxInt, maxInt + 1, 3_000_000_000L, maxUnsigned}) {
+      final double[] weights = {1, weight, 1};
+      final byte[] bytes = serialize(false, true, 0, 10, means, weights, new double[] {10});
+      final TDigestDouble td = TDigestDouble.heapify(MemorySegment.ofArray(bytes), true);
+      assertEquals(td.getTotalWeight(), weight + 3);
+      assertEquals(td.getQuantile(0.5), 5.0, 1e-6);
+      assertEquals(td.getRank(5), 0.5, 1e-6);
+      final TDigestDouble restored = TDigestDouble.heapify(MemorySegment.ofArray(td.toByteArray()));
+      assertEquals(restored.getTotalWeight(), weight + 3);
+    }
+    //the total can pass the range of an unsigned int
+    final byte[] bytes = serialize(false, true, 0, 10, means,
+        new double[] {maxUnsigned, maxUnsigned, maxUnsigned}, new double[0]);
+    final TDigestDouble td = TDigestDouble.heapify(MemorySegment.ofArray(bytes), true);
+    assertEquals(td.getTotalWeight(), 3 * maxUnsigned);
+    assertEquals(td.toByteArray(), serialize(false, false, 0, 10, means,
+        new double[] {maxUnsigned, maxUnsigned, maxUnsigned}, new double[0]));
+    assertInvalid(serialize(false, true, 0, 10, means, new double[] {1, 0, 1}, new double[0]), true);
   }
 
   @Test(dataProvider = "precisions")
@@ -344,7 +372,7 @@ public class TDigestDoubleSerializationTest {
       } else {
         putValue(buffer, means[i], isFloat);
         if (isFloat) {
-          buffer.putInt((int) weights[i]);
+          buffer.putInt((int) (long) weights[i]); //the low 32 bits: the format stores an unsigned int
         } else {
           buffer.putLong((long) weights[i]);
         }

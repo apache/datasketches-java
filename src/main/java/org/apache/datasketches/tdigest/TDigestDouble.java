@@ -427,6 +427,7 @@ public final class TDigestDouble {
   /**
    * Deserialize TDigest from a given MemorySegment. Supports reading compact format
    * with (float, int) centroids as opposed to (double, long) to represent (mean, weight).
+   * The int weights are read as unsigned.
    * Supports reading format of the reference implementation (auto-detected).
    * @param seg instance of MemorySegment
    * @param isFloat if true the input represents (float, int) format
@@ -493,7 +494,7 @@ public final class TDigestDouble {
     long totalWeight = 0;
     for (int i = 0; i < numCentroids; i++) {
       means[i] = isFloat ? posSeg.getFloat() : posSeg.getDouble();
-      weights[i] = isFloat ? posSeg.getInt() : posSeg.getLong();
+      weights[i] = isFloat ? Integer.toUnsignedLong(posSeg.getInt()) : posSeg.getLong();
       checkDeserializedRange(means[i], i == 0 ? min : means[i - 1], max, "centroid mean");
       checkDeserializedWeight(weights[i]);
       totalWeight = addDeserializedWeight(totalWeight, weights[i]);
