@@ -103,10 +103,10 @@ public class CountMinSketchCrossLanguageTest {
       final CountMinSketch cms = CountMinSketch.deserialize(bytes, seed);
 
       assertEquals(cms.getSerialVersion(), CountMinSketch.SERIAL_VERSION_2, testCase.name());
-      assertEquals(cms.getNumHashes_(), NUM_HASHES, testCase.name());
-      assertEquals(cms.getNumBuckets_(), NUM_BUCKETS, testCase.name());
+      assertEquals(cms.getNumHashes(), NUM_HASHES, testCase.name());
+      assertEquals(cms.getNumBuckets(), NUM_BUCKETS, testCase.name());
       assertEquals(cms.isEmpty(), n == 0, testCase.name());
-      assertEquals(cms.getTotalWeight_(), ((long) n * (n + 1)) / 2 + n, testCase.name());
+      assertEquals(cms.getTotalWeight(), ((long) n * (n + 1)) / 2 + n, testCase.name());
       for (int i = 0; i < n; i++) {
         final String s = Integer.toString(i);
         assertTrue(cms.getEstimate(i) >= (i + 1L), testCase.name() + " integer " + i);
