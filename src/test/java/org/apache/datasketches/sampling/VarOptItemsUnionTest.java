@@ -442,7 +442,7 @@ public class VarOptItemsUnionTest {
         for (int i = 0; i < 3; i++) { union.update(sketch); }
         union.update(heavy);
         final VarOptItemsSketch<Long> result = union.getResult();
-        assertEquals(result.getN(), (3 * n) + 5);
+        assertEquals(result.getN(), (3L * n) + 5);
         assertEquals(result.estimateSubsetSum(_ -> true).getEstimate(), weight, EPS * weight);
       }
     }
