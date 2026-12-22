@@ -571,10 +571,10 @@ public class FrequentLongsSketch {
     final long streamWt = streamWeight + other.streamWeight; //capture before merge
 
     final ReversePurgeLongHashMap.Iterator iter = other.hashMap.iterator();
+    offset += other.offset; //first, so that the error bound holds even if an update throws
     while (iter.next()) { //this may add to offset during rebuilds
       this.update(iter.getKey(), iter.getValue());
     }
-    offset += other.offset;
     streamWeight = streamWt; //corrected streamWeight
     return this;
   }
@@ -712,20 +712,27 @@ public class FrequentLongsSketch {
     if (count < 0) {
       throw new SketchesArgumentException("Count may not be negative");
     }
-    streamWeight += count;
-    hashMap.adjustOrPutValue(item, count);
+    final int added = hashMap.adjustOrPutValue(item, count);
 
     if (getNumActiveItems() > curMapCap) { //over the threshold, we need to do something
-      if (hashMap.getLgLength() < lgMaxMapSize) { //below tgt size, we can grow
-        hashMap.resize(2 * hashMap.getLength());
-        curMapCap = hashMap.getCapacity();
-      } else { //At tgt size, must purge
-        offset += hashMap.purge(sampleSize);
-        if (getNumActiveItems() > getMaximumMapCapacity()) {
-          throw new SketchesStateException("Purge did not reduce active items.");
+      boolean done = false;
+      try {
+        if (hashMap.getLgLength() < lgMaxMapSize) { //below tgt size, we can grow
+          hashMap.resize(2 * hashMap.getLength());
+          curMapCap = hashMap.getCapacity();
+        } else { //At tgt size, must purge
+          offset += hashMap.purge(sampleSize);
         }
+        done = true;
+      } finally {
+        //if that failed, leave the sketch as it was before this update
+        if (!done && (added >= 0)) { hashMap.removeLastAdded(added); }
+      }
+      if (getNumActiveItems() > getMaximumMapCapacity()) {
+        throw new SketchesStateException("Purge did not reduce active items.");
       }
     }
+    streamWeight += count;
   }
 
   /**
