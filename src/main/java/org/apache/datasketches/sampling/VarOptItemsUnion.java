@@ -568,7 +568,9 @@ public final class VarOptItemsUnion<T> {
     } else {
 
       // explicitly enforce rule that items in H should not be lighter than the sketch's tau
-      final boolean antiCondition4 = thereExistUnmarkedHItemsLighterThanTarget(gadget_.getTau());
+      // The marked items have a total weight of outerTauNumer, so the tau of the new reservoir is outerTau.
+      // The tau of the gadget is NaN here, because it has no items in R.
+      final boolean antiCondition4 = thereExistUnmarkedHItemsLighterThanTarget(getOuterTau());
       if (antiCondition4) {
         return null;
       } else {

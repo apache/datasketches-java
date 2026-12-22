@@ -333,6 +333,47 @@ public class VarOptItemsUnionTest {
     compareUnionsEquivalent(union1, union2);
   }
 
+  // In a sampling sketch no item in H may be lighter than tau, the average weight of the items in R.
+  @Test
+  public void resultHasNoItemInHLighterThanTau() {
+    for (int n1 = 0; n1 <= 60; n1 += 2) {
+      for (int n2 = 1; n2 <= 60; n2 += 2) {
+        final VarOptItemsSketch<Long> sk1 = VarOptItemsSketch.newInstance(12);
+        for (long i = 0; i < n1; i++) { sk1.update(i, 1.0 + ((i * i) % 11)); }
+        final VarOptItemsSketch<Long> sk2 = VarOptItemsSketch.newInstance(20);
+        for (long i = 0; i < n2; i++) { sk2.update(i, 1.0 + ((i * i) % 11)); }
+        final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(16);
+        union.update(sk1);
+        union.update(sk2);
+        final VarOptItemsSketch<Long> result = union.getResult();
+        if (result.getRRegionCount() == 0) { continue; }
+        final double tau = result.getTau();
+        for (int i = 0; i < result.getHRegionCount(); i++) {
+          assertTrue(result.getWeight(i) >= (tau * (1 - EPS)), n1 + ", " + n2 + ": " + result.getWeight(i) + " < " + tau);
+        }
+      }
+    }
+  }
+
+  // Estimates must stay unbiased when the result of a union is updated.
+  @Test
+  public void updatedResultIsUnbiased() {
+    final int trials = 2000;
+    double sum = 0;
+    for (int t = 0; t < trials; t++) {
+      final VarOptItemsSketch<Long> light = VarOptItemsSketch.newInstance(20);
+      for (long i = 1; i <= 10; i++) { light.update(-i, 0.4 + (0.1 * i)); } //total weight 9.5, all lighter than tau
+      final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(32);
+      union.update(getUnweightedLongsVIS(8, 80)); //tau = 10
+      union.update(light);
+      final VarOptItemsSketch<Long> result = union.getResult();
+      for (long i = 0; i < 60; i++) { result.update(1000 + i, 2.0); }
+      sum += result.estimateSubsetSum(item -> item < 0).getEstimate();
+    }
+    //The standard deviation of one estimate is about 13, so this allows for about 10 standard deviations of the mean.
+    assertEquals(sum / trials, 9.5, 3.0);
+  }
+
   @Test
   public void serializeEmptyUnion() {
     final int k = 100;
