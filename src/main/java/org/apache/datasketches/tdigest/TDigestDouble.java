@@ -374,10 +374,21 @@ public final class TDigestDouble {
    * Computes size needed to serialize the current state.
    * @return size in bytes needed to serialize this tdigest
    */
-  int getSerializedSizeBytes() {
+  public int getSerializedSizeBytes() {
     compress(); // side effect
     return (getPreambleLongs() * Long.BYTES)
     + (isEmpty() ? 0 : (isSingleValue() ? Double.BYTES : (2 * Double.BYTES) + ((Double.BYTES + Long.BYTES) * numCentroids_)));
+  }
+
+  /**
+   * Returns an iterator over the centroids, in ascending order of their means.
+   * It iterates over a copy, so later changes to this TDigest do not affect it.
+   * @return an iterator over the centroids
+   */
+  public TDigestDoubleIterator iterator() {
+    compress(); // side effect
+    return new TDigestDoubleIterator(Arrays.copyOf(centroidMeans_, numCentroids_),
+        Arrays.copyOf(centroidWeights_, numCentroids_));
   }
 
   /**

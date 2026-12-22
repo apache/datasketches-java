@@ -34,6 +34,38 @@ import org.testng.annotations.Test;
 public class TDigestDoubleTest {
 
   @Test
+  public void centroidIterator() {
+    for (final int n : new int[] {0, 1, 2, 100, 10_000}) {
+      final TDigestDouble td = new TDigestDouble((short) 100);
+      for (int i = 0; i < n; i++) { td.update((i * 7919L) % 10_007); }
+      final TDigestDoubleIterator it = td.iterator();
+      final long total = td.getTotalWeight();
+      for (int i = 0; i < 1000; i++) { td.update(-i); } //does not affect the iterator
+      long weight = 0;
+      double previous = Double.NEGATIVE_INFINITY;
+      while (it.next()) {
+        assertTrue(it.getMean() >= previous);
+        assertTrue(it.getMean() >= 0);
+        assertTrue(it.getWeight() > 0);
+        previous = it.getMean();
+        weight += it.getWeight();
+      }
+      assertEquals(weight, total);
+      assertEquals(total, n);
+      assertFalse(it.next());
+    }
+  }
+
+  @Test
+  public void serializedSize() {
+    final TDigestDouble td = new TDigestDouble((short) 100);
+    for (int i = 0; i < 2000; i++) {
+      if ((i < 3) || ((i % 97) == 0)) { assertEquals(td.getSerializedSizeBytes(), td.toByteArray().length); }
+      td.update(i);
+    }
+  }
+
+  @Test
   public void empty() {
     final TDigestDouble td = new TDigestDouble((short) 100);
     assertTrue(td.isEmpty());
