@@ -35,6 +35,7 @@ import static org.testng.Assert.fail;
 
 import java.lang.foreign.MemorySegment;
 
+import org.apache.datasketches.common.ArrayOfBooleansSerDe;
 import org.apache.datasketches.common.ArrayOfLongsSerDe;
 import org.apache.datasketches.common.ArrayOfStringsSerDe;
 import org.apache.datasketches.common.ArrayOfUtf16StringsSerDe;
@@ -44,6 +45,22 @@ import org.testng.Assert;
 import org.testng.annotations.Test;
 
 public class ItemsSketchTest {
+
+  @Test
+  public void serializedSize() {
+    final ArrayOfStringsSerDe strings = new ArrayOfStringsSerDe();
+    final ArrayOfUtf16StringsSerDe utf16 = new ArrayOfUtf16StringsSerDe();
+    final ArrayOfBooleansSerDe booleans = new ArrayOfBooleansSerDe();
+    final FrequentItemsSketch<String> sketch = new FrequentItemsSketch<>(16);
+    final FrequentItemsSketch<Boolean> bits = new FrequentItemsSketch<>(16);
+    for (int i = 0; i < 200; i++) {
+      assertEquals(sketch.getSerializedSizeBytes(strings), sketch.toByteArray(strings).length);
+      assertEquals(sketch.getSerializedSizeBytes(utf16), sketch.toByteArray(utf16).length);
+      assertEquals(bits.getSerializedSizeBytes(booleans), bits.toByteArray(booleans).length);
+      sketch.update("item é " + (i * i));
+      bits.update((i % 3) == 0);
+    }
+  }
 
   @Test
   public void empty() {
