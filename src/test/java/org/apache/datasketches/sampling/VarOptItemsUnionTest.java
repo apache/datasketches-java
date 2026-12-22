@@ -424,6 +424,30 @@ public class VarOptItemsUnionTest {
     assertEquals(sum / trials, 9.5, 3.0);
   }
 
+  // The weights moved to R add up to the outer tau numerator, except for rounding, which grows with the weights.
+  @Test
+  public void unionSamplingSketchesWithLargeWeights() {
+    final VarOptItemsSketch<Long> heavy = VarOptItemsSketch.newInstance(20);
+    for (long i = 1; i <= 5; i++) { heavy.update(-i, 5e7); }
+    for (final int k : new int[] {20, 64}) {
+      for (int n = k + 1; n <= (k + 200); n++) {
+        final VarOptItemsSketch<Long> sketch = VarOptItemsSketch.newInstance(k);
+        double weight = 5 * 5e7;
+        for (long i = 0; i < n; i++) {
+          final double w = 1e6 * (0.1 + (0.01 * (i % 13)));
+          sketch.update(i, w);
+          weight += 3 * w;
+        }
+        final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(256);
+        for (int i = 0; i < 3; i++) { union.update(sketch); }
+        union.update(heavy);
+        final VarOptItemsSketch<Long> result = union.getResult();
+        assertEquals(result.getN(), (3 * n) + 5);
+        assertEquals(result.estimateSubsetSum(_ -> true).getEstimate(), weight, EPS * weight);
+      }
+    }
+  }
+
   @Test
   public void serializeEmptyUnion() {
     final int k = 100;

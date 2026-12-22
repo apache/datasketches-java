@@ -539,7 +539,7 @@ public final class VarOptItemsUnion<T> {
     }
 
     assert (resultH + resultR) == resultK;
-    assert Math.abs(transferredWeight - outerTauNumer) < 1e-10;
+    assert Math.abs(transferredWeight - outerTauNumer) <= (1e-10 * transferredWeight); //allow for rounding
 
     final double resultRWeight = gadget_.getTotalWtR() + transferredWeight;
     final long resultN = n_;

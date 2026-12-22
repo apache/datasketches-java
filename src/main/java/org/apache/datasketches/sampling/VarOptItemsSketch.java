@@ -860,7 +860,8 @@ public final class VarOptItemsSketch<T> {
       updateWarmupPhase(item, weight, mark);
     } else {
       // sketch is in estimation mode, so we can make the following check
-      assert (h_ == 0) || (peekMin() >= getTau());
+      // the two can be equal except for rounding
+      assert (h_ == 0) || (peekMin() >= (getTau() * (1.0 - 1e-10)));
 
       // what tau would be if deletion candidates turn out to be R plus the new item
       // note: (r_ + 1) - 1 is intentional
