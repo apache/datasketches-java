@@ -350,6 +350,16 @@ public final class VarOptItemsSketch<T> {
       throw new SketchesArgumentException("Possible Corruption: H and R region counts " + hCount + " and "
           + rCount + " are not valid for k = " + k);
     }
+    // The sketch keeps every item, all of them in H, until n passes k. Then it starts sampling, with items in R.
+    if (rCount == 0) {
+      if (n != hCount) {
+        throw new SketchesArgumentException("Possible Corruption: n must equal the H region count " + hCount
+            + " when there are no items in the R region: " + n);
+      }
+    } else if ((n <= k) || (numPreLongs != VO_PRELONGS_FULL)) {
+      throw new SketchesArgumentException("Possible Corruption: items in the R region need n > k and "
+          + VO_PRELONGS_FULL + " preLongs. Found n = " + n + ", k = " + k + ", preLongs = " + numPreLongs);
+    }
     final int totalItems = hCount + rCount;
     int allocatedItems = k + 1; // default to full
 
@@ -377,7 +387,7 @@ public final class VarOptItemsSketch<T> {
 
     // can't use Arrays.asList(wts) since double[] rather than Double[]
     for (int i = 0; i < hCount; ++ i) {
-      if (wts[i] <= 0.0) {
+      if (!(wts[i] > 0.0)) { //also true for NaN
       throw new SketchesArgumentException("Possible Corruption: "
               + "Non-positive weight in heapify(): " + wts[i]);
       }

@@ -37,6 +37,7 @@ import org.testng.annotations.Test;
  */
 public class VarOptCorruptImageTest {
   private static final int K_INT = 4;
+  private static final int N_LONG = 8;
   private static final int H_COUNT_INT = 16;
   private final ArrayOfLongsSerDe serDe = new ArrayOfLongsSerDe();
 
@@ -84,6 +85,70 @@ public class VarOptCorruptImageTest {
     assertEquals(sk.getNumSamples(), 10);
     sk.update(100L, 1.0);
     assertEquals(sk.getNumSamples(), 11);
+  }
+
+  // While n <= k the sketch holds every item in H. After that it has the longer preamble and an R region.
+  @Test
+  public void checkNMatchesTheMode() {
+    for (final long n : new long[] {0, 1, 7, 9, 16, 17, 5000, Long.MAX_VALUE}) {
+      checkNRejected(image(16, 8, ResizeFactor.X8), n); //warmup, 8 items
+      checkNRejected(gadgetImage(16, 8), n);
+    }
+    checkNRejected(image(16, 16, ResizeFactor.X8), 17);
+    checkNRejected(image(16, 16, ResizeFactor.X8), 15);
+    for (final long n : new long[] {0, 1, 3, 15, 16}) {
+      checkNRejected(image(16, 100, ResizeFactor.X8), n); //sampling
+      checkNRejected(gadgetImage(16, 100), n);
+    }
+    final byte[] bytes = image(16, 100, ResizeFactor.X8);
+    ByteArrayUtil.putLongLE(bytes, N_LONG, 17); //the smallest n in sampling mode
+    assertEquals(VarOptItemsSketch.heapify(MemorySegment.ofArray(bytes), serDe).getN(), 17);
+  }
+
+  private byte[] gadgetImage(final int k, final int n) {
+    final VarOptItemsSketch<Long> sk = VarOptItemsSketch.newInstanceAsGadget(k);
+    for (long i = 0; i < n; i++) { sk.update(i, 1.0 + (i % 7), (i % 3) == 0); }
+    return sk.toByteArray(serDe);
+  }
+
+  private void checkNRejected(final byte[] bytes, final long n) {
+    VarOptItemsSketch.heapify(MemorySegment.ofArray(bytes), serDe); //valid before the change
+    ByteArrayUtil.putLongLE(bytes, N_LONG, n);
+    checkRejected(bytes);
+  }
+
+  @Test
+  public void checkRRegionNeedsTheLongerPreamble() {
+    final byte[] bytes = image(16, 100, ResizeFactor.X8);
+    assertEquals(bytes[0] & 0x3F, 4);
+    bytes[0] = (byte) ((bytes[0] & 0xC0) | 3);
+    checkRejected(bytes);
+  }
+
+  @Test
+  public void checkNaNWeightInH() {
+    for (final int n : new int[] {8, 16}) {
+      final byte[] bytes = image(16, n, ResizeFactor.X8);
+      ByteArrayUtil.putDoubleLE(bytes, 24, Double.NaN);
+      checkRejected(bytes);
+    }
+  }
+
+  @Test
+  public void checkUnionImages() {
+    for (final int[] ns : new int[][] {{5, 6}, {16, 1}, {8, 8}, {100, 3}, {3, 100}, {100, 200}}) {
+      final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(16);
+      long total = 0;
+      for (final int n : ns) {
+        union.update(MemorySegment.ofArray(image(16, n, ResizeFactor.X8)), serDe);
+        total += n;
+        final VarOptItemsUnion<Long> copy =
+            VarOptItemsUnion.heapify(MemorySegment.ofArray(union.toByteArray(serDe)), serDe);
+        assertEquals(copy.getResult().getN(), total);
+        final byte[] result = copy.getResult().toByteArray(serDe);
+        assertEquals(VarOptItemsSketch.heapify(MemorySegment.ofArray(result), serDe).getN(), total);
+      }
+    }
   }
 
   @Test
