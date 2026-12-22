@@ -21,6 +21,7 @@ package org.apache.datasketches.tdigest;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertThrows;
+import static org.testng.Assert.assertTrue;
 
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -87,6 +88,35 @@ public class TDigestDoubleSerializationTest {
     assertEquals(td.getRank(95), 0.9, 1e-12);
     assertEquals(td.getCDF(new double[] {5, 95}), new double[] {0.1, 0.9, 1.0}, 1e-12);
     assertEquals(td.getPMF(new double[] {5, 95}), new double[] {0.1, 0.8, 0.1}, 1e-12);
+  }
+
+  // The rank of a value that several centroids have as their mean is the middle of their total weight,
+  // however that weight is divided among them.
+  @Test
+  public void rankOfEqualMeans() {
+    final double[][] tiedWeights = {{1001}, {1000, 1}, {1, 1000}, {500, 501}, {1, 999, 1}, {900, 100, 1}, {1, 1, 999}};
+    final double[] outside = {0, 3, 10}; //weights below and above the tied centroids
+    for (final double below : outside) {
+      for (final double above : outside) {
+        for (final double[] tied : tiedWeights) {
+          final int first = below > 0 ? 1 : 0;
+          final int num = first + tied.length + (above > 0 ? 1 : 0);
+          final double[] means = new double[num];
+          final double[] weights = new double[num];
+          Arrays.fill(means, 5);
+          System.arraycopy(tied, 0, weights, first, tied.length);
+          if (below > 0) { means[0] = 0; weights[0] = below; }
+          if (above > 0) { means[num - 1] = 10; weights[num - 1] = above; }
+          final TDigestDouble td = TDigestDouble.heapify(MemorySegment.ofArray(
+              serialize(false, false, means[0], means[num - 1], means, weights, new double[0])));
+          final double total = below + 1001 + above;
+          final double rank = td.getRank(5);
+          assertEquals(rank, (below + (1001 / 2.0)) / total, 1e-15, Arrays.toString(weights));
+          assertTrue(td.getRank(Math.nextDown(5.0)) <= rank);
+          assertTrue(td.getRank(Math.nextUp(5.0)) >= rank);
+        }
+      }
+    }
   }
 
   @Test(dataProvider = "formats")

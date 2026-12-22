@@ -266,7 +266,10 @@ public final class TDigestDouble {
           : weightDelta * fraction(value, lo, hi);
       return (weightBelow + interpolated) / centroidsWeight_;
     }
-    return (weightBelow + (weightDelta / 2.0)) / centroidsWeight_;
+    // All the centroids from lower to upper have this mean. The rank is the middle of their total weight.
+    weightBelow -= centroidWeights_[lower] / 2.0;
+    final double equalWeight = weightDelta + (centroidWeights_[lower] / 2.0) + (centroidWeights_[upper] / 2.0);
+    return (weightBelow + (equalWeight / 2.0)) / centroidsWeight_;
   }
 
   /**
