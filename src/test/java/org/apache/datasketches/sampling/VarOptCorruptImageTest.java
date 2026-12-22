@@ -135,6 +135,16 @@ public class VarOptCorruptImageTest {
   }
 
   @Test
+  public void checkInfiniteWeights() {
+    final byte[] warmup = image(16, 8, ResizeFactor.X8);
+    ByteArrayUtil.putDoubleLE(warmup, 24, Double.POSITIVE_INFINITY); //the first weight in H
+    checkRejected(warmup);
+    final byte[] sampling = image(16, 100, ResizeFactor.X8);
+    ByteArrayUtil.putDoubleLE(sampling, 24, Double.POSITIVE_INFINITY); //the total weight of R
+    checkRejected(sampling);
+  }
+
+  @Test
   public void checkUnionImages() {
     for (final int[] ns : new int[][] {{5, 6}, {16, 1}, {8, 8}, {100, 3}, {3, 100}, {100, 200}}) {
       final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(16);

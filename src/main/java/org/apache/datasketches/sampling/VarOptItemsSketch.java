@@ -331,7 +331,7 @@ public final class VarOptItemsSketch<T> {
     if (numPreLongs == Family.VAROPT.getMaxPreLongs()) {
       if (rCount > 0) {
         totalRWeight = extractTotalRWeight(srcSeg);
-        if (Double.isNaN(totalRWeight) || (totalRWeight <= 0.0)) {
+        if (!Double.isFinite(totalRWeight) || (totalRWeight <= 0.0)) {
           throw new SketchesArgumentException("Possible Corruption: deserializing in full mode "
                   + "but invalid R region weight. Found r = " + rCount
                   + ", R region weight = " + totalRWeight);
@@ -390,6 +390,9 @@ public final class VarOptItemsSketch<T> {
       if (!(wts[i] > 0.0)) { //also true for NaN
       throw new SketchesArgumentException("Possible Corruption: "
               + "Non-positive weight in heapify(): " + wts[i]);
+      }
+      if (Double.isInfinite(wts[i])) {
+        throw new SketchesArgumentException("Possible Corruption: Infinite weight in heapify()");
       }
       weightList.add(wts[i]);
     }
