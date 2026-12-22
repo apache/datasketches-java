@@ -71,6 +71,17 @@ public class VarOptItemsUnionTest {
   }
 
   @Test
+  public void serializeGadgetWithNoItemsInH() {
+    final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(16);
+    union.update(getUnweightedLongsVIS(16, 100)); //equal weights, so every sample is in the R region
+    assertEquals(union.getResult().getHRegionCount(), 0);
+    final ArrayOfLongsSerDe serDe = new ArrayOfLongsSerDe();
+    final byte[] bytes = union.toByteArray(serDe);
+    assertEquals(bytes, union.toByteArray(serDe, Long.class));
+    assertEquals(VarOptItemsUnion.heapify(MemorySegment.ofArray(bytes), serDe).getResult().getN(), 100);
+  }
+
+  @Test
   public void unionEmptySketch() {
     final int k = 2048;
     final ArrayOfStringsSerDe serDe = new ArrayOfStringsSerDe();

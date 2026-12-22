@@ -302,7 +302,8 @@ public final class VarOptItemsUnion<T> {
     if (gadget_.getNumSamples() == 0) {
       return toByteArray(serDe, null);
     } else {
-      return toByteArray(serDe, gadget_.getItem(0).getClass());
+      final int validIndex = (gadget_.getHRegionCount() == 0) ? 1 : 0; //with no items in H, 0 is the gap
+      return toByteArray(serDe, gadget_.getItem(validIndex).getClass());
     }
   }
 
