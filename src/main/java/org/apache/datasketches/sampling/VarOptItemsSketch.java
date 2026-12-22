@@ -730,11 +730,12 @@ public final class VarOptItemsSketch<T> {
    */
   VarOptItemsSketch<T> copyAndSetN(final boolean asSketch, final long adjustedN) {
     final VarOptItemsSketch<T> sketch;
-    sketch = new VarOptItemsSketch<>(data_, weights_, k_,n_,
+    // Copy the lists, because the caller or the user can change the new sketch.
+    sketch = new VarOptItemsSketch<>(new ArrayList<>(data_), new ArrayList<>(weights_), k_,n_,
             currItemsAlloc_, rf_, h_, r_, totalWtR_);
 
     if (!asSketch) {
-      sketch.marks_ = marks_;
+      sketch.marks_ = marks_ == null ? null : new ArrayList<>(marks_);
       sketch.numMarksInH_ = numMarksInH_;
     }
 

@@ -71,6 +71,45 @@ public class VarOptItemsUnionTest {
   }
 
   @Test
+  public void updateOfResultLeavesUnionUnchanged() {
+    final ArrayOfLongsSerDe serDe = new ArrayOfLongsSerDe();
+    final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(16);
+    union.update(getUnweightedLongsVIS(16, 10));
+    final byte[] before = union.toByteArray(serDe);
+    final VarOptItemsSketch<Long> result = union.getResult();
+    for (long i = 0; i < 40; i++) { result.update(i, 5.0); }
+    assertEquals(result.getN(), 50);
+    assertEquals(union.toByteArray(serDe), before);
+  }
+
+  // getResult() moves marked items into the R region of the result. That must not change the union.
+  @Test
+  public void getResultLeavesUnionUnchanged() {
+    final ArrayOfLongsSerDe serDe = new ArrayOfLongsSerDe();
+    for (int n1 = 0; n1 <= 60; n1 += 5) {
+      for (int n2 = 1; n2 <= 60; n2 += 6) {
+        final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(16);
+        double weight = 0;
+        for (final int n : new int[] {n1, n2}) {
+          final VarOptItemsSketch<Long> sketch = VarOptItemsSketch.newInstance(n == n1 ? 12 : 20);
+          for (long i = 0; i < n; i++) {
+            sketch.update(i, 1.0 + ((i * i) % 11));
+            weight += 1.0 + ((i * i) % 11);
+          }
+          union.update(sketch);
+        }
+        final byte[] before = union.toByteArray(serDe, Long.class);
+        for (int i = 0; i < 3; i++) {
+          final VarOptItemsSketch<Long> result = union.getResult();
+          assertEquals(result.getN(), n1 + n2);
+          assertEquals(result.estimateSubsetSum(_ -> true).getEstimate(), weight, 1e-9 * weight);
+          assertEquals(union.toByteArray(serDe, Long.class), before);
+        }
+      }
+    }
+  }
+
+  @Test
   public void serializeGadgetWithNoItemsInH() {
     final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(16);
     union.update(getUnweightedLongsVIS(16, 100)); //equal weights, so every sample is in the R region
