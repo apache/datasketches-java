@@ -93,7 +93,8 @@ public abstract class DensitySketch<V> implements MemorySegmentStatus {
   private static final int DIM_INT = 8;
   private static final int NUM_RETAINED_INT = 12;
   private static final int N_LONG = 16;
-  private static final int LEVELS_START = 24;
+  private static final long EMPTY_BYTES = 12;
+  private static final long LEVELS_START = 24;
 
   static final int MAX_LEVELS = 63; //so that the weight of a point, 2^height, is a positive long
 
@@ -125,14 +126,14 @@ public abstract class DensitySketch<V> implements MemorySegmentStatus {
   //Heapify or wrap an image
   DensitySketch(final MemorySegment seg, final DensityKernel<V> kernel, final boolean wrap) {
     this.kernel = Objects.requireNonNull(kernel, "kernel must not be null");
-    checkSize(seg, PREAMBLE_INTS_EMPTY * Integer.BYTES);
+    checkSize(seg, EMPTY_BYTES);
     final boolean empty = checkHeader(seg);
     k = seg.get(JAVA_SHORT_UNALIGNED, K_SHORT) & 0xFFFF;
     checkK(k);
     dim = seg.get(JAVA_INT_UNALIGNED, DIM_INT);
     checkDim(dim);
     if (empty) {
-      levelOffsets = new long[] {PREAMBLE_INTS_EMPTY * Integer.BYTES};
+      levelOffsets = new long[] {EMPTY_BYTES};
       levelSizes = new int[1];
     } else {
       checkSize(seg, LEVELS_START);
@@ -306,7 +307,7 @@ public abstract class DensitySketch<V> implements MemorySegmentStatus {
    * @return the size of the serialized sketch in bytes
    */
   public long getSerializedSizeBytes() {
-    return isEmpty() ? PREAMBLE_INTS_EMPTY * Integer.BYTES
+    return isEmpty() ? EMPTY_BYTES
         : LEVELS_START + ((long) getNumLevels() * Integer.BYTES) + (numRetained * pointBytes());
   }
 
