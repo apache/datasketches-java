@@ -340,6 +340,7 @@ public abstract class QuantilesDoublesSketch implements QuantilesDoublesAPI, Mem
 
   /**
    * Gets the approximate <em>k</em> to use given epsilon, the normalized rank error.
+   * The result is rounded up to a power of 2, as these sketches require.
    * @param epsilon the normalized rank error between zero and one.
    * @param pmf if true, this function returns <em>k</em> assuming the input epsilon
    * is the desired "double-sided" epsilon for the getPMF() function. Otherwise, this function
