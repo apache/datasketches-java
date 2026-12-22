@@ -437,7 +437,7 @@ public class CountMinSketch {
    * @return Upper bound of estimated frequency.
    */
   public long getUpperBound(final long item) {
-    return getEstimate(item) + (long) (getRelativeError() * getTotalWeight_());
+    return getEstimate(item) + (long) (getRelativeError() * getTotalWeight());
   }
 
   /**
@@ -464,7 +464,7 @@ public class CountMinSketch {
       return 0;
     }
 
-    return getEstimate(item) + (long)(getRelativeError() * getTotalWeight_());
+    return getEstimate(item) + (long)(getRelativeError() * getTotalWeight());
   }
 
   /**
@@ -508,8 +508,8 @@ public class CountMinSketch {
       throw new SketchesException("Cannot merge a sketch with itself");
     }
 
-    final boolean acceptableConfig = (getNumBuckets_() == other.getNumBuckets())
-        && (getNumHashes_() == other.getNumHashes()) && (getSeed_() == other.getSeed());
+    final boolean acceptableConfig = (getNumBuckets() == other.getNumBuckets())
+        && (getNumHashes() == other.getNumHashes()) && (getSeed() == other.getSeed());
 
     if (!acceptableConfig) {
       throw new SketchesException("Incompatible sketch configuration.");
