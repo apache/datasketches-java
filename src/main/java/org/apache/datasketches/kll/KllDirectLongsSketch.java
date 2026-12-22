@@ -30,7 +30,6 @@ import static org.apache.datasketches.kll.KllPreambleUtil.getMemorySegmentLevelZ
 import static org.apache.datasketches.kll.KllPreambleUtil.getMemorySegmentM;
 import static org.apache.datasketches.kll.KllPreambleUtil.getMemorySegmentMinK;
 import static org.apache.datasketches.kll.KllPreambleUtil.getMemorySegmentN;
-import static org.apache.datasketches.kll.KllPreambleUtil.getMemorySegmentNumLevels;
 import static org.apache.datasketches.kll.KllPreambleUtil.setMemorySegmentFamilyID;
 import static org.apache.datasketches.kll.KllPreambleUtil.setMemorySegmentK;
 import static org.apache.datasketches.kll.KllPreambleUtil.setMemorySegmentLevelZeroSortedFlag;

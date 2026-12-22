@@ -41,7 +41,7 @@ public class ReqLazyAllocationTest {
 
   // A silent ReqDebug: with one, the sketch uses a fixed random seed, so two sketches can be compared byte for byte.
   private static final ReqDebug QUIET = (ReqDebug) Proxy.newProxyInstance(
-      ReqDebug.class.getClassLoader(), new Class<?>[] {ReqDebug.class}, (proxy, method, args) -> null);
+      ReqDebug.class.getClassLoader(), new Class<?>[] {ReqDebug.class}, (_, _, _) -> null);
 
   private static ReqSketch newSketch(final boolean hra) {
     return ReqSketch.builder().setK(K).setHighRankAccuracy(hra).setReqDebug(QUIET).build();
