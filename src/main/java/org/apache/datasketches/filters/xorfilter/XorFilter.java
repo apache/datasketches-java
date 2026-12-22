@@ -214,6 +214,7 @@ public final class XorFilter implements MemorySegmentStatus {
    * Returns the fixed number of hash functions used by the three-partite xor construction.
    * @return The number of hash functions used by this filter
    */
+  @SuppressWarnings("static-method") //part of the public API as an instance method
   public int getNumHashes() { return NUM_HASHES; }
 
   /**
