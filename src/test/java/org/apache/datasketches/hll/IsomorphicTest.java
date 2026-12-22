@@ -240,10 +240,7 @@ public class IsomorphicTest {
 
   private static void checkArrays(final byte[] sk1, final byte[] sk2, final String comb, final boolean omitHipAccum) {
     final int len = sk1.length;
-    if (len != sk2.length) {
-      println("Sketch images not the same length: " + comb);
-      return;
-    }
+    assertEquals(sk2.length, len, "Sketch images not the same length: " + comb);
     print(comb + ": ");
     for (int i = 0; i < len; i++) {
       if ((omitHipAccum && (i >= 8) && (i <= 15)) || (sk1[i] == sk2[i])) { continue; }

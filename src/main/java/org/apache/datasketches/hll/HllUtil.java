@@ -40,7 +40,9 @@ import static org.apache.datasketches.hll.PreambleUtil.extractInt;
 import static org.apache.datasketches.hll.PreambleUtil.extractLgArr;
 import static org.apache.datasketches.hll.PreambleUtil.extractLgK;
 import static org.apache.datasketches.hll.PreambleUtil.extractListCount;
+import static org.apache.datasketches.hll.PreambleUtil.extractNumAtCurMin;
 import static org.apache.datasketches.hll.PreambleUtil.extractPreInts;
+import static org.apache.datasketches.hll.PreambleUtil.extractRebuildCurMinNumKxQFlag;
 import static org.apache.datasketches.hll.PreambleUtil.extractSerVer;
 import static org.apache.datasketches.hll.PreambleUtil.extractTgtHllType;
 
@@ -150,8 +152,8 @@ final class HllUtil {
    * are never larger than K, and a coupon list never holds more than its initial capacity.
    * @param seg the image
    * @param curMode the current mode of the image
-   * @param checkSetLimits if true, also check the coupons of a list or set image and the aux entries of an
-   * HLL_4 image
+   * @param checkSetLimits if true, also check the coupons of a list or set image, the aux entries of an
+   * HLL_4 image, and numAtCurMin against the registers of an HLL image
    */
   private static void checkSizes(final MemorySegment seg, final CurMode curMode,
       final boolean checkSetLimits) {
@@ -182,7 +184,14 @@ final class HllUtil {
       if ((auxCount < 0) || (auxCount > (1 << lgK)) || ((auxCount > 0) && (lgArr > lgK))) {
         throw new SketchesArgumentException("Possible Corruption: aux count " + auxCount + ", lgArr " + lgArr);
       }
-      if (checkSetLimits && (extractTgtHllType(seg) == TgtHllType.HLL_4)) { checkHll4Aux(seg, lgK, auxCount); }
+      final int numAtCurMin = extractNumAtCurMin(seg);
+      if ((numAtCurMin < 0) || (numAtCurMin > (1 << lgK))) {
+        throw new SketchesArgumentException("Possible Corruption: numAtCurMin " + numAtCurMin + " for lgK " + lgK);
+      }
+      if (checkSetLimits) {
+        if (extractTgtHllType(seg) == TgtHllType.HLL_4) { checkHll4Aux(seg, lgK, auxCount); }
+        checkNumAtCurMin(seg, lgK, numAtCurMin);
+      }
     }
   }
 
@@ -353,6 +362,52 @@ final class HllUtil {
       }
     }
     checkDistinct(slots, "aux entry for slot");
+  }
+
+  /**
+   * Checks that numAtCurMin agrees with the registers of an HLL image.
+   * In HLL_4, curMin is the smallest register value, so numAtCurMin is at least one. In HLL_6 and HLL_8, curMin
+   * is normally 0 and numAtCurMin is the number of zero registers. A union result written by Java before 9.1.0
+   * or by C++ 4.1.0 to 5.2.0 can have curMin above 0. Then no register is zero, and numAtCurMin isn't used and
+   * may be out of date.
+   * An HLL_8 image with the rebuild flag set is not checked, because these fields are recomputed before use.
+   * @param seg the image
+   * @param lgK the checked lgK of the image
+   * @param numAtCurMin the numAtCurMin of the image
+   */
+  private static void checkNumAtCurMin(final MemorySegment seg, final int lgK, final int numAtCurMin) {
+    final TgtHllType type = extractTgtHllType(seg);
+    if ((type == TgtHllType.HLL_8) && extractRebuildCurMinNumKxQFlag(seg)) { return; }
+    final int numZeros = countZeroRegisters(seg, type, 1 << lgK);
+    final int curMin = extractCurMin(seg);
+    final boolean valid = (type == TgtHllType.HLL_4)
+        ? (numZeros == numAtCurMin) && (numZeros > 0)
+        : numZeros == ((curMin == 0) ? numAtCurMin : 0);
+    if (!valid) {
+      throw new SketchesArgumentException("Possible Corruption: numAtCurMin " + numAtCurMin + ", curMin " + curMin
+          + ", but " + numZeros + " stored registers are zero");
+    }
+  }
+
+  //Returns the number of registers of an HLL image that are stored as zero. In HLL_4 these are the ones at curMin.
+  private static int countZeroRegisters(final MemorySegment seg, final TgtHllType type, final int configK) {
+    int numZeros = 0;
+    if (type == TgtHllType.HLL_4) {
+      for (int slot = 0; slot < configK; slot++) {
+        if (getNibble(seg, slot) == 0) { numZeros++; }
+      }
+    } else if (type == TgtHllType.HLL_6) {
+      checkBounds(0, HLL_BYTE_ARR_START + AbstractHllArray.hll6ArrBytes(extractLgK(seg)), seg.byteSize());
+      for (int slot = 0; slot < configK; slot++) {
+        if (DirectHll6Array.get6Bit(seg, HLL_BYTE_ARR_START, slot) == 0) { numZeros++; }
+      }
+    } else {
+      checkBounds(0, HLL_BYTE_ARR_START + (long) configK, seg.byteSize());
+      for (int slot = 0; slot < configK; slot++) {
+        if (seg.get(JAVA_BYTE, HLL_BYTE_ARR_START + slot) == 0) { numZeros++; }
+      }
+    }
+    return numZeros;
   }
 
   //Checks one aux entry and returns its slot number.
