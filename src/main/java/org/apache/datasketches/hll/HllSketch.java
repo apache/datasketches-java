@@ -217,10 +217,9 @@ public class HllSketch extends BaseHllSketch {
         heapSketch = new HllSketch(Hll6Array.heapify(srcSeg));
       } else { //Hll_8
         heapSketch = new HllSketch(Hll8Array.heapify(srcSeg));
-        if (checkRebuild) {
-          HllUnion.checkRebuildCurMinNumKxQ(heapSketch);
-        }
       }
+      AbstractHllArray.checkEstimatorState((AbstractHllArray) heapSketch.hllSketchImpl, false);
+      if (checkRebuild) { HllUnion.checkRebuildCurMinNumKxQ(heapSketch); } //only affects HLL_8
     } else if (curMode == CurMode.LIST) {
       heapSketch = new HllSketch(CouponList.heapifyList(srcSeg));
     } else {
@@ -268,9 +267,10 @@ public class HllSketch extends BaseHllSketch {
         directSketch = new HllSketch(new DirectHll6Array(lgConfigK, srcWseg));
       } else { //Hll_8
         directSketch = new HllSketch(new DirectHll8Array(lgConfigK, srcWseg));
-        if (checkRebuild) { //HllUnion only uses HLL_8, we allow non-finalized from a HllUnion call.
-          HllUnion.checkRebuildCurMinNumKxQ(directSketch);
-        }
+      }
+      AbstractHllArray.checkEstimatorState((AbstractHllArray) directSketch.hllSketchImpl, false);
+      if (checkRebuild) { //HllUnion only uses HLL_8, we allow non-finalized from a HllUnion call.
+        HllUnion.checkRebuildCurMinNumKxQ(directSketch);
       }
     } else if (curMode == CurMode.LIST) {
       directSketch =
@@ -305,9 +305,10 @@ public class HllSketch extends BaseHllSketch {
         directSketch = new HllSketch(new DirectHll6Array(lgConfigK, srcSeg, true));
       } else { //Hll_8
         directSketch = new HllSketch(new DirectHll8Array(lgConfigK, srcSeg, true));
-        //rebuild if srcSeg came from a HllUnion and was not finalized, rather than throw exception.
-        HllUnion.checkRebuildCurMinNumKxQ(directSketch);
       }
+      AbstractHllArray.checkEstimatorState((AbstractHllArray) directSketch.hllSketchImpl, true);
+      //rebuild if srcSeg came from a HllUnion and was not finalized, rather than throw exception.
+      HllUnion.checkRebuildCurMinNumKxQ(directSketch); //only affects HLL_8
     } else if (curMode == CurMode.LIST) {
       directSketch =
           new HllSketch(new DirectCouponList(lgConfigK, tgtHllType, curMode, srcSeg, true));

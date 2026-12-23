@@ -496,11 +496,10 @@ public class HllUnion extends BaseHllSketch {
   private static final HllSketch useGadgetMemorySegment(
       final HllSketch gadget, final HllSketch hll8Heap, final boolean setOooFlag) {
     final MemorySegment wseg = gadget.getMemorySegment();    //use the gdt wseg
+    if (setOooFlag) { hll8Heap.putOutOfOrderFlag(true); }    //before it is read back: HIP is out of date
     final byte[] byteArr = hll8Heap.toUpdatableByteArray();    //serialize srcCopy
     MemorySegment.copy(byteArr, 0, wseg, JAVA_BYTE, 0, byteArr.length); //replace old data with new
-    return (setOooFlag)
-        ? HllSketch.writableWrap(wseg, false).putOutOfOrderFlag(true) //wrap, set oooflag, return
-        : HllSketch.writableWrap(wseg, false);                        //wrap & return
+    return HllSketch.writableWrap(wseg, false);
   }
 
   private static final void mergeHlltoHLLmode(final HllSketch src, final HllSketch tgt,

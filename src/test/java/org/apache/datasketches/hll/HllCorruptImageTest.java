@@ -558,6 +558,103 @@ public class HllCorruptImageTest {
     }
   }
 
+  private static final int HIP_DOUBLE = 8;
+  private static final int KXQ0_DOUBLE = 16;
+  private static final int KXQ1_DOUBLE = 24;
+  private static final int OOO_FLAG_MASK = 16;
+
+  private static double getDouble(final byte[] bytes, final int off) {
+    return Double.longBitsToDouble(ByteArrayUtil.getLongLE(bytes, off));
+  }
+
+  private static void putDouble(final byte[] bytes, final int off, final double value) {
+    ByteArrayUtil.putLongLE(bytes, off, Double.doubleToRawLongBits(value));
+  }
+
+  @Test
+  public void checkKxQMatchesRegisters() {
+    for (final TgtHllType type : TgtHllType.values()) {
+      for (final int n : new int[] {600, 200_000}) {
+        for (final boolean compact : new boolean[] {true, false}) {
+          final byte[] valid = image(sketch(type, n), compact);
+          final double kxq0 = getDouble(valid, KXQ0_DOUBLE);
+          for (final double bad : new double[] {Double.NaN, Double.POSITIVE_INFINITY, 0, -kxq0, kxq0 + 0.001}) {
+            final byte[] bytes = valid.clone();
+            putDouble(bytes, KXQ0_DOUBLE, bad);
+            checkCorrupt(bytes, "does not match the registers");
+          }
+          final byte[] bytes = valid.clone();
+          putDouble(bytes, KXQ1_DOUBLE, Double.NaN);
+          checkCorrupt(bytes, "does not match the registers");
+        }
+      }
+    }
+  }
+
+  @Test
+  public void checkKxQPartsAreCorrected() {
+    //as in a union result of an earlier version: the sum is right, but a register of 32 or more moved 1 from KxQ1
+    //to KxQ0
+    for (final TgtHllType type : TgtHllType.values()) {
+      final HllSketch sk = sketch(type, 20_000);
+      sk.couponUpdate(HllUtil.pair(AUX_SLOT_A, 40));
+      final byte[] valid = image(sk, false);
+      final byte[] bytes = java.util.Arrays.copyOf(valid,
+          HllSketch.getMaxUpdatableSerializationBytes(12, type));
+      final double kxq0 = getDouble(valid, KXQ0_DOUBLE);
+      final double kxq1 = getDouble(valid, KXQ1_DOUBLE);
+      putDouble(bytes, KXQ0_DOUBLE, kxq0 + 1);
+      putDouble(bytes, KXQ1_DOUBLE, kxq1 - 1);
+      final byte[] fromWrap = HllSketch.wrap(MemorySegment.ofArray(bytes)).toCompactByteArray();
+      assertEquals(HllSketch.heapify(fromWrap).getEstimate(), sk.getEstimate());
+      final byte[] fromHeapify = HllSketch.heapify(bytes).toUpdatableByteArray();
+      HllSketch.writableWrap(MemorySegment.ofArray(bytes)); //corrects the parts in the segment
+      for (final byte[] out : new byte[][] {fromHeapify, bytes}) {
+        assertEquals(getDouble(out, KXQ0_DOUBLE), kxq0);
+        assertEquals(getDouble(out, KXQ1_DOUBLE), kxq1);
+      }
+    }
+  }
+
+  @Test
+  public void checkHipRange() {
+    for (final TgtHllType type : TgtHllType.values()) {
+      for (final int n : new int[] {600, 200_000}) {
+        for (final boolean compact : new boolean[] {true, false}) {
+          final HllSketch sk = sketch(type, n);
+          final byte[] bytes = image(sk, compact);
+          for (final double bad : new double[] {Double.NaN, Double.POSITIVE_INFINITY, 0, -5, 100, 1e300}) {
+            putDouble(bytes, HIP_DOUBLE, bad);
+            checkCorrupt(bytes, "HIP estimate");
+          }
+          //out of order: HIP is not used, and earlier versions can leave any value there
+          bytes[FLAGS_BYTE] |= OOO_FLAG_MASK;
+          putDouble(bytes, HIP_DOUBLE, Double.NaN);
+          assertEquals(HllSketch.heapify(bytes).getEstimate(), sk.getCompositeEstimate());
+          assertEquals(HllSketch.wrap(MemorySegment.ofArray(bytes)).getEstimate(), sk.getCompositeEstimate());
+        }
+      }
+    }
+  }
+
+  @Test
+  public void checkHll4RegisterValueRange() {
+    //with curMin 60 a stored value of 3 is 63, the largest possible value, and 4 is above it
+    for (final boolean compact : new boolean[] {true, false}) {
+      final byte[] bytes = image(sketch(TgtHllType.HLL_4, 600), compact);
+      for (int slot = 0; slot < (1 << 12); slot++) { setNibble(bytes, slot, slot & 3); }
+      bytes[CUR_MIN_BYTE] = 60;
+      ByteArrayUtil.putIntLE(bytes, NUM_AT_CUR_MIN_INT, 1 << 10);
+      ByteArrayUtil.putIntLE(bytes, AUX_COUNT_INT, 0);
+      bytes[FLAGS_BYTE] |= OOO_FLAG_MASK;
+      putDouble(bytes, KXQ0_DOUBLE, 0);
+      putDouble(bytes, KXQ1_DOUBLE, (1 << 10) * 1.875 * Math.pow(2, -60));
+      assertTrue(HllSketch.heapify(bytes).getEstimate() > 0);
+      setNibble(bytes, 3, 4);
+      checkCorrupt(bytes, "register value 64");
+    }
+  }
+
   private static final int CUR_MIN_BYTE = 6;
   private static final int REBUILD_FLAG_MASK = 32;
 
