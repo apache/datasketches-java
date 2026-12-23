@@ -63,11 +63,10 @@ final class Hll4Array extends HllArray {
 
     //load AuxHashMap
     final int auxStart = hll4Array.auxStart;
-    final int auxCount = extractAuxCount(seg);
     final boolean compact = extractCompactFlag(seg);
     HeapAuxHashMap auxHashMap = null;
-    if (auxCount > 0) {
-      auxHashMap = HeapAuxHashMap.heapify(seg, auxStart, lgConfigK, auxCount, compact);
+    if (extractAuxCount(seg) > 0) {
+      auxHashMap = HeapAuxHashMap.heapify(seg, auxStart, lgConfigK, compact);
     }
     hll4Array.putAuxHashMap(auxHashMap, false);
     return hll4Array;

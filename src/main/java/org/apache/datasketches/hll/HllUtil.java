@@ -311,8 +311,13 @@ final class HllUtil {
   /**
    * Checks that the aux entries of an HLL_4 image agree with its registers.
    * A register whose value does not fit in 4 bits holds AUX_TOKEN, and the aux map holds its value, which is at
-   * least curMin + AUX_TOKEN. So each register that holds AUX_TOKEN has exactly one aux entry, and there are no
-   * other entries. In an updatable image each entry must also be where a lookup finds it.
+   * least curMin + AUX_TOKEN. So each register that holds AUX_TOKEN has exactly one aux entry. In an updatable
+   * image each entry must also be where a lookup finds it.
+   *
+   * <p>Normally there are no other entries, and the aux count is the number of registers that hold AUX_TOKEN.
+   * A sketch updated in a MemorySegment by Java before 9.2.0 can have an aux count that is too large, and it can
+   * keep entries of registers that no longer hold AUX_TOKEN. These entries are not used. If no register holds
+   * AUX_TOKEN, a compact image of such a sketch can end before the entries, so then no entry is read.
    * @param seg the image
    * @param lgK the checked lgK of the image
    * @param auxCount the aux count of the image, already checked to be in [0, K]
@@ -321,47 +326,54 @@ final class HllUtil {
     final int configK = 1 << lgK;
     final int auxStart = HLL_BYTE_ARR_START + (configK >>> 1);
     checkBounds(0, auxStart, seg.byteSize());
+    final int numTokens = countAuxTokens(seg, lgK);
+    if (numTokens > auxCount) {
+      throw new SketchesArgumentException("Possible Corruption: aux count " + auxCount + ", but "
+          + numTokens + " registers refer to the aux map");
+    }
+    if (numTokens == 0) { return; }
+    final boolean allowUnused = auxCount > numTokens;
+    final int minValue = extractCurMin(seg) + AUX_TOKEN;
+    final boolean compact = extractCompactFlag(seg);
+    final int lgArr = extractLgArr(seg);
+    final int arrInts = compact ? auxCount : 1 << lgArr;
+    checkBounds(0, auxStart + ((long) arrInts << 2), seg.byteSize());
+    final int[] slots = new int[numTokens];
+    int n = 0;
+    for (int i = 0; i < arrInts; i++) {
+      final int pair = extractInt(seg, auxStart + (i << 2));
+      if ((pair == EMPTY) && (!compact || allowUnused)) { continue; }
+      final int slot = getPairLow26(pair);
+      if (allowUnused && (slot < configK) && (getNibble(seg, slot) != AUX_TOKEN)) { continue; }
+      if ((slot >= configK) || (getNibble(seg, slot) != AUX_TOKEN) || (getPairValue(pair) < minValue)) {
+        throw new SketchesArgumentException("Possible Corruption: aux entry " + pairString(pair)
+            + " does not match the registers");
+      }
+      if (!compact && (findAuxSlot(seg, auxStart, lgArr, slot) != i)) {
+        throw new SketchesArgumentException("Possible Corruption: misplaced or duplicate aux entry "
+            + pairString(pair));
+      }
+      if (n == numTokens) {
+        throw new SketchesArgumentException("Possible Corruption: duplicate aux entry, more than " + numTokens
+            + " entries that match the registers");
+      }
+      slots[n++] = slot;
+    }
+    if (n != numTokens) {
+      throw new SketchesArgumentException("Possible Corruption: " + numTokens
+          + " registers refer to the aux map, but it has " + n + " entries for them");
+    }
+    checkDistinct(slots, "aux entry for slot");
+  }
+
+  //Returns the number of registers of an HLL_4 image that hold AUX_TOKEN. Each has an entry in the aux map.
+  static int countAuxTokens(final MemorySegment seg, final int lgK) {
+    final int configK = 1 << lgK;
     int numTokens = 0;
     for (int slot = 0; slot < configK; slot++) {
       if (getNibble(seg, slot) == AUX_TOKEN) { numTokens++; }
     }
-    if (numTokens != auxCount) {
-      throw new SketchesArgumentException("Possible Corruption: aux count " + auxCount + ", but "
-          + numTokens + " registers refer to the aux map");
-    }
-    if (auxCount == 0) { return; }
-    final int minValue = extractCurMin(seg) + AUX_TOKEN;
-    final int[] slots = new int[auxCount];
-    if (extractCompactFlag(seg)) {
-      checkBounds(0, auxStart + ((long) auxCount << 2), seg.byteSize());
-      for (int i = 0; i < auxCount; i++) {
-        slots[i] = checkAuxEntry(seg, extractInt(seg, auxStart + (i << 2)), configK, minValue);
-      }
-    } else {
-      final int lgArr = extractLgArr(seg);
-      final int arrInts = 1 << lgArr;
-      checkBounds(0, auxStart + ((long) arrInts << 2), seg.byteSize());
-      int n = 0;
-      for (int i = 0; i < arrInts; i++) {
-        final int pair = extractInt(seg, auxStart + (i << 2));
-        if (pair == EMPTY) { continue; }
-        if (n == auxCount) {
-          throw new SketchesArgumentException("Possible Corruption: more aux entries than the aux count "
-              + auxCount);
-        }
-        final int slot = checkAuxEntry(seg, pair, configK, minValue);
-        if (findAuxSlot(seg, auxStart, lgArr, slot) != i) {
-          throw new SketchesArgumentException("Possible Corruption: misplaced or duplicate aux entry "
-              + pairString(pair));
-        }
-        slots[n++] = slot;
-      }
-      if (n != auxCount) {
-        throw new SketchesArgumentException("Possible Corruption: aux count " + auxCount + ", but " + n
-            + " aux entries");
-      }
-    }
-    checkDistinct(slots, "aux entry for slot");
+    return numTokens;
   }
 
   /**
@@ -410,19 +422,8 @@ final class HllUtil {
     return numZeros;
   }
 
-  //Checks one aux entry and returns its slot number.
-  private static int checkAuxEntry(final MemorySegment seg, final int pair, final int configK,
-      final int minValue) {
-    final int slot = getPairLow26(pair);
-    if ((slot >= configK) || (getNibble(seg, slot) != AUX_TOKEN) || (getPairValue(pair) < minValue)) {
-      throw new SketchesArgumentException("Possible Corruption: aux entry " + pairString(pair)
-          + " does not match the registers");
-    }
-    return slot;
-  }
-
   //Returns the 4-bit register of the given slot of an HLL_4 image.
-  private static int getNibble(final MemorySegment seg, final int slot) {
+  static int getNibble(final MemorySegment seg, final int slot) {
     final int theByte = seg.get(JAVA_BYTE, HLL_BYTE_ARR_START + (slot >>> 1));
     return ((slot & 1) == 0 ? theByte : theByte >>> 4) & loNibbleMask;
   }
