@@ -812,7 +812,7 @@ public class HllUnion extends BaseHllSketch {
       final int v = itr.getValue();
       if (v > 0) {
         if (v < 32) { kxq0 += invPow2(v) - 1.0; }
-        else        { kxq1 += invPow2(v) - 1.0; }
+        else        { kxq0 -= 1.0; kxq1 += invPow2(v); } //the 1.0 of an empty register is in kxq0
       } else {
         numZeros++;
       }
