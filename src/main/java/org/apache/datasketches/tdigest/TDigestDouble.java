@@ -266,7 +266,10 @@ public final class TDigestDouble {
           : weightDelta * fraction(value, lo, hi);
       return (weightBelow + interpolated) / centroidsWeight_;
     }
-    return (weightBelow + (weightDelta / 2.0)) / centroidsWeight_;
+    // All the centroids from lower to upper have this mean. The rank is the middle of their total weight.
+    weightBelow -= centroidWeights_[lower] / 2.0;
+    final double equalWeight = weightDelta + (centroidWeights_[lower] / 2.0) + (centroidWeights_[upper] / 2.0);
+    return (weightBelow + (equalWeight / 2.0)) / centroidsWeight_;
   }
 
   /**
@@ -427,6 +430,7 @@ public final class TDigestDouble {
   /**
    * Deserialize TDigest from a given MemorySegment. Supports reading compact format
    * with (float, int) centroids as opposed to (double, long) to represent (mean, weight).
+   * The int weights are read as unsigned.
    * Supports reading format of the reference implementation (auto-detected).
    * @param seg instance of MemorySegment
    * @param isFloat if true the input represents (float, int) format
@@ -493,7 +497,7 @@ public final class TDigestDouble {
     long totalWeight = 0;
     for (int i = 0; i < numCentroids; i++) {
       means[i] = isFloat ? posSeg.getFloat() : posSeg.getDouble();
-      weights[i] = isFloat ? posSeg.getInt() : posSeg.getLong();
+      weights[i] = isFloat ? Integer.toUnsignedLong(posSeg.getInt()) : posSeg.getLong();
       checkDeserializedRange(means[i], i == 0 ? min : means[i - 1], max, "centroid mean");
       checkDeserializedWeight(weights[i]);
       totalWeight = addDeserializedWeight(totalWeight, weights[i]);
