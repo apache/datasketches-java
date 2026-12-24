@@ -302,7 +302,8 @@ public final class VarOptItemsUnion<T> {
     if (gadget_.getNumSamples() == 0) {
       return toByteArray(serDe, null);
     } else {
-      return toByteArray(serDe, gadget_.getItem(0).getClass());
+      final int validIndex = (gadget_.getHRegionCount() == 0) ? 1 : 0; //with no items in H, 0 is the gap
+      return toByteArray(serDe, gadget_.getItem(validIndex).getClass());
     }
   }
 
@@ -538,7 +539,7 @@ public final class VarOptItemsUnion<T> {
     }
 
     assert (resultH + resultR) == resultK;
-    assert Math.abs(transferredWeight - outerTauNumer) < 1e-10;
+    assert Math.abs(transferredWeight - outerTauNumer) <= (1e-10 * transferredWeight); //allow for rounding
 
     final double resultRWeight = gadget_.getTotalWtR() + transferredWeight;
     final long resultN = n_;
@@ -568,7 +569,9 @@ public final class VarOptItemsUnion<T> {
     } else {
 
       // explicitly enforce rule that items in H should not be lighter than the sketch's tau
-      final boolean antiCondition4 = thereExistUnmarkedHItemsLighterThanTarget(gadget_.getTau());
+      // The marked items have a total weight of outerTauNumer, so the tau of the new reservoir is outerTau.
+      // The tau of the gadget is NaN here, because it has no items in R.
+      final boolean antiCondition4 = thereExistUnmarkedHItemsLighterThanTarget(getOuterTau());
       if (antiCondition4) {
         return null;
       } else {

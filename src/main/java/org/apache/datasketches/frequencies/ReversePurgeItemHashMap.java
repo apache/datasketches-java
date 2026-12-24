@@ -96,8 +96,9 @@ class ReversePurgeItemHashMap<T> {
    *
    * @param key the key of the value to increment
    * @param adjustAmount the amount by which to increment the value
+   * @return the location of the key if it was added, or -1 if it was already in the map
    */
-  void adjustOrPutValue(final T key, final long adjustAmount) {
+  int adjustOrPutValue(final T key, final long adjustAmount) {
     final int arrayMask = keys.length - 1;
     int probe = (int) hash(key.hashCode()) & arrayMask;
     int drift = 1;
@@ -116,11 +117,12 @@ class ReversePurgeItemHashMap<T> {
       values[probe] = adjustAmount;
       states[probe] = (short) drift;
       numActive++;
-    } else {
-      // adjusting the value of an existing key
-      assert keys[probe].equals(key);
-      values[probe] += adjustAmount;
+      return probe;
     }
+    // adjusting the value of an existing key
+    assert keys[probe].equals(key);
+    values[probe] += adjustAmount;
+    return -1;
   }
 
   /**
@@ -202,20 +204,30 @@ class ReversePurgeItemHashMap<T> {
   // assume newSize is power of 2
   @SuppressWarnings("unchecked")
   void resize(final int newSize) {
-    final Object[] oldKeys = keys;
-    final long[] oldValues = values;
-    final short[] oldStates = states;
-    keys = new Object[newSize];
-    values = new long[newSize];
-    states = new short[newSize];
-    loadThreshold = (int) (newSize * LOAD_FACTOR);
-    lgLength = Integer.numberOfTrailingZeros(newSize);
-    numActive = 0;
-    for (int i = 0; i < oldKeys.length; i++) {
-      if (oldStates[i] > 0) {
-        adjustOrPutValue((T) oldKeys[i], oldValues[i]);
+    //Fill a separate map first, so that this one is unchanged if anything throws.
+    final ReversePurgeItemHashMap<T> bigger = new ReversePurgeItemHashMap<>(newSize);
+    for (int i = 0; i < keys.length; i++) {
+      if (states[i] > 0) {
+        bigger.adjustOrPutValue((T) keys[i], values[i]);
       }
     }
+    keys = bigger.keys;
+    values = bigger.values;
+    states = bigger.states;
+    loadThreshold = bigger.loadThreshold;
+    lgLength = bigger.lgLength;
+    numActive = bigger.numActive;
+  }
+
+  /**
+   * Removes the key that the last call to adjustOrPutValue() added. The map must not have changed since then.
+   * @param probe the location that adjustOrPutValue() returned
+   */
+  void removeLastAdded(final int probe) {
+    keys[probe] = null;
+    values[probe] = 0;
+    states[probe] = 0;
+    numActive--;
   }
 
   /**
