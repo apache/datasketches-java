@@ -27,7 +27,6 @@ import java.nio.ByteBuffer;
 
 import org.apache.datasketches.common.ResizeFactor;
 import org.apache.datasketches.hash.UpdateHash;
-import org.apache.datasketches.tuple.Util;
 
 /**
  * The top level for updatable tuple sketches of type ArrayOfDoubles.

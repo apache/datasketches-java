@@ -77,7 +77,7 @@ public class ReqUpdateFailureTest {
     for (final boolean hra : new boolean[] {true, false}) {
       final int[] calls = {0};
       final ReqDebug failOnThirdLevel = (ReqDebug) Proxy.newProxyInstance(ReqDebug.class.getClassLoader(),
-          new Class<?>[] {ReqDebug.class}, (proxy, method, args) -> {
+          new Class<?>[] {ReqDebug.class}, (_, method, _) -> {
             if (method.getName().equals("emitNewCompactor") && (++calls[0] == 3)) {
               throw new IllegalStateException("simulated failure");
             }
