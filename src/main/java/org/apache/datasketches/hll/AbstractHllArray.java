@@ -19,12 +19,18 @@
 
 package org.apache.datasketches.hll;
 
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static org.apache.datasketches.common.Util.invPow2;
+import static org.apache.datasketches.hll.HllUtil.AUX_TOKEN;
+import static org.apache.datasketches.hll.HllUtil.VAL_MASK_6;
 import static org.apache.datasketches.hll.PreambleUtil.HLL_BYTE_ARR_START;
 import static org.apache.datasketches.hll.PreambleUtil.HLL_PREINTS;
 import static org.apache.datasketches.hll.TgtHllType.HLL_4;
 import static org.apache.datasketches.hll.TgtHllType.HLL_6;
 
+import java.util.Arrays;
+
+import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.common.SketchesStateException;
 
 /**
@@ -243,6 +249,114 @@ abstract class AbstractHllArray extends HllSketchImpl {
       host.addToHipAccum((1 << host.getLgConfigK()) / (kxq0 + kxq1));
     }
     incrementalUpdateKxQ(host, oldValue, newValue, kxq0, kxq1);
+  }
+
+  /**
+   * Checks KxQ and the HIP estimate of an image just read against its registers, and replaces KxQ0 and KxQ1
+   * with the values computed from the registers. If the sketch is read-only they are only checked.
+   *
+   * <p>An HLL_8 image with the rebuild flag set can have a KxQ that is out of date, so it isn't checked or
+   * replaced here. It is recomputed before use.
+   * @param host the sketch, whose preamble, aux map and HLL_8 register values have been checked
+   * @param readOnly true if the sketch cannot be changed
+   */
+  static final void checkEstimatorState(final AbstractHllArray host, final boolean readOnly) {
+    final int configK = 1 << host.getLgConfigK();
+    final int[] counts = countRegisterValues(host);
+    //Both sums are exact: each term is a power of 2, and the terms of one sum fit in 53 bits.
+    double kxq0 = 0;
+    double kxq1 = 0;
+    for (int v = 0; v < 32; v++) { kxq0 += counts[v] * invPow2(v); }
+    int numLarge = 0; //registers with a value of 32 or more
+    for (int v = 32; v <= VAL_MASK_6; v++) {
+      kxq1 += counts[v] * invPow2(v);
+      numLarge += counts[v];
+    }
+    final double kxq = kxq0 + kxq1;
+
+    if (!((host.getTgtHllType() == TgtHllType.HLL_8) && host.isRebuildCurMinNumKxQFlag())) {
+      //Only the sum is compared. A union result written by Java before 9.2.0 or by C++ before 5.4.0 can have a KxQ0
+      //that is too large, and a KxQ1 that is too small, by 1 for each register with a value of 32 or more.
+      //Then KxQ1 is rounded, so a small difference is allowed for each of these registers. Without them the sum is
+      //exact.
+      final double sum = host.getKxQ0() + host.getKxQ1();
+      if (!(Math.abs(sum - kxq) <= (numLarge * invPow2(30)))) { //also true for NaN
+        throw new SketchesArgumentException("Possible Corruption: KxQ " + sum
+            + " does not match the registers, expected " + kxq);
+      }
+      if (!readOnly) {
+        host.putKxQ0(kxq0);
+        host.putKxQ1(kxq1);
+      }
+    }
+
+    //The HIP estimate depends on the order of the updates, so it can only be checked roughly. Each update that
+    //changes a register adds K / KxQ, which is at least 1 and at most its value for the final registers. A register
+    //can change at most VAL_MASK_6 times, and the estimate from before the change to HLL mode is less than K.
+    //A downsampled sketch keeps the HIP estimate of the larger sketch, which can have up to 2^MAX_LOG_K registers.
+    //Its K / KxQ was not larger than that of the downsampled sketch.
+    //It is not used if the sketch is out of order, and earlier versions can leave any value there.
+    if (!host.isOutOfOrder()) {
+      final double hip = host.getHipAccum();
+      final int numNonZeros = configK - counts[0];
+      final double maxHip = ((VAL_MASK_6 + 1.0) * (1 << HllUtil.MAX_LOG_K) * configK) / kxq;
+      if (!((hip >= numNonZeros) && (hip <= maxHip))) { //also true for NaN
+        throw new SketchesArgumentException("Possible Corruption: HIP estimate " + hip + " is not between "
+            + numNonZeros + " and " + maxHip);
+      }
+    }
+  }
+
+  //Returns how many registers have each value, from 0 to VAL_MASK_6.
+  private static int[] countRegisterValues(final AbstractHllArray host) {
+    final TgtHllType type = host.getTgtHllType();
+    final int numBytes = host.getHllByteArrBytes();
+    final byte[] bytes = (host instanceof HllArray)
+        ? ((HllArray) host).hllByteArr
+        : host.getMemorySegment().asSlice(HLL_BYTE_ARR_START, numBytes).toArray(JAVA_BYTE);
+    //Four sets of counts, because adding to the same count again and again is slow.
+    final int[] c0 = new int[256];
+    final int[] c1 = new int[256];
+    final int[] c2 = new int[256];
+    final int[] c3 = new int[256];
+    if (type == HLL_6) { //four 6-bit registers in three bytes
+      for (int i = 0; i < ((1 << host.getLgConfigK()) / 4) * 3; i += 3) {
+        final int bits = (bytes[i] & 0xFF) | ((bytes[i + 1] & 0xFF) << 8) | ((bytes[i + 2] & 0xFF) << 16);
+        c0[bits & VAL_MASK_6]++;
+        c1[(bits >>> 6) & VAL_MASK_6]++;
+        c2[(bits >>> 12) & VAL_MASK_6]++;
+        c3[bits >>> 18]++;
+      }
+    } else { //one HLL_8 register or two HLL_4 registers in a byte
+      for (int i = 0; i < numBytes; i += 4) { //numBytes is a multiple of 4
+        c0[bytes[i] & 0xFF]++;
+        c1[bytes[i + 1] & 0xFF]++;
+        c2[bytes[i + 2] & 0xFF]++;
+        c3[bytes[i + 3] & 0xFF]++;
+      }
+    }
+    for (int i = 0; i < 256; i++) { c0[i] += c1[i] + c2[i] + c3[i]; }
+    if (type != HLL_4) { return Arrays.copyOf(c0, VAL_MASK_6 + 1); } //HLL_8 values were checked before
+
+    final int[] nibbles = new int[AUX_TOKEN + 1];
+    for (int i = 0; i < 256; i++) {
+      nibbles[i & AUX_TOKEN] += c0[i];
+      nibbles[i >>> 4] += c0[i];
+    }
+    final int[] counts = new int[VAL_MASK_6 + 1];
+    for (int i = 0; i < AUX_TOKEN; i++) {
+      if (nibbles[i] == 0) { continue; }
+      final int value = i + host.getCurMin();
+      if (value > VAL_MASK_6) {
+        throw new SketchesArgumentException("Possible Corruption: register value " + value + " > " + VAL_MASK_6);
+      }
+      counts[value] = nibbles[i];
+    }
+    if (nibbles[AUX_TOKEN] > 0) {
+      final PairIterator itr = host.getAuxHashMap().getIterator();
+      while (itr.nextValid()) { counts[itr.getValue()]++; }
+    }
+    return counts;
   }
 
   //separate KxQ updates

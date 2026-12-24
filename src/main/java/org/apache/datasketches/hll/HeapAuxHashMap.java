@@ -22,6 +22,7 @@ package org.apache.datasketches.hll;
 import static org.apache.datasketches.hll.HllUtil.EMPTY;
 import static org.apache.datasketches.hll.HllUtil.RESIZE_DENOM;
 import static org.apache.datasketches.hll.HllUtil.RESIZE_NUMER;
+import static org.apache.datasketches.hll.PreambleUtil.extractAuxCount;
 import static org.apache.datasketches.hll.PreambleUtil.extractInt;
 import static org.apache.datasketches.hll.PreambleUtil.extractLgArr;
 
@@ -62,35 +63,30 @@ final class HeapAuxHashMap implements AuxHashMap {
     auxIntArr = that.auxIntArr.clone();
   }
 
+  /**
+   * Reads the aux entries of an HLL_4 image that HllUtil.checkPreamble has checked. Entries that no register
+   * refers to are left out, so the aux count of the result can be smaller than that of the image.
+   * @param seg the image
+   * @param offset the start of the aux entries in the image
+   * @param lgConfigK the lgK of the image
+   * @param srcCompact true if the image is compact
+   * @return the aux map, or null if no register refers to it
+   */
   static HeapAuxHashMap heapify(final MemorySegment seg, final long offset, final int lgConfigK,
-      final int auxCount, final boolean srcCompact) {
-    final int lgAuxArrInts;
-    final HeapAuxHashMap auxMap;
-    if (srcCompact) { //early versions did not use LgArr byte field
-      lgAuxArrInts = PreambleUtil.computeLgArr(seg, auxCount, lgConfigK);
-    } else { //updatable
-      lgAuxArrInts = extractLgArr(seg);
-    }
-    auxMap = new HeapAuxHashMap(lgAuxArrInts, lgConfigK);
-
-    final int configKmask = (1 << lgConfigK) - 1;
-
-    if (srcCompact) {
-      for (int i = 0; i < auxCount; i++) {
-        final int pair = extractInt(seg, offset + (i << 2));
-        final int slotNo = HllUtil.getPairLow26(pair) & configKmask;
-        final int value = HllUtil.getPairValue(pair);
-        auxMap.mustAdd(slotNo, value); //increments count
-      }
-    } else { //updatable
-      final int auxArrInts = 1 << lgAuxArrInts;
-      for (int i = 0; i < auxArrInts; i++) {
-        final int pair = extractInt(seg, offset + (i << 2));
-        if (pair == EMPTY) { continue; }
-        final int slotNo = HllUtil.getPairLow26(pair) & configKmask;
-        final int value = HllUtil.getPairValue(pair);
-        auxMap.mustAdd(slotNo, value); //increments count
-      }
+      final boolean srcCompact) {
+    final int numTokens = HllUtil.countAuxTokens(seg, lgConfigK);
+    if (numTokens == 0) { return null; }
+    final int lgAuxArrInts = srcCompact
+        ? PreambleUtil.computeLgArr(seg, numTokens, lgConfigK) //early versions did not use LgArr byte field
+        : extractLgArr(seg);
+    final HeapAuxHashMap auxMap = new HeapAuxHashMap(lgAuxArrInts, lgConfigK);
+    final int srcInts = srcCompact ? extractAuxCount(seg) : 1 << lgAuxArrInts;
+    for (int i = 0; i < srcInts; i++) {
+      final int pair = extractInt(seg, offset + (i << 2));
+      if (pair == EMPTY) { continue; }
+      final int slotNo = HllUtil.getPairLow26(pair);
+      if (HllUtil.getNibble(seg, slotNo) != HllUtil.AUX_TOKEN) { continue; }
+      auxMap.mustAdd(slotNo, HllUtil.getPairValue(pair)); //increments count
     }
     return auxMap;
   }
