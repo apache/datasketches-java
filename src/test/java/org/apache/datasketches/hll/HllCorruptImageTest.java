@@ -638,6 +638,47 @@ public class HllCorruptImageTest {
   }
 
   @Test
+  public void checkHipOfDownsampledUnion() {
+    //The union keeps the HIP estimate of a source with a larger K. All registers of the source are updated, except
+    //those that become register 0 of the result, so the HIP estimate is large and the KxQ of the result is above 1.
+    final HllSketch src = new HllSketch(17, TgtHllType.HLL_8);
+    for (int slot = 0; slot < (1 << 17); slot++) {
+      if ((slot & 15) != 0) { src.couponUpdate(HllUtil.pair(slot, 1)); }
+    }
+    final HllUnion union = new HllUnion(4);
+    union.update(src);
+    for (final TgtHllType type : TgtHllType.values()) {
+      final HllSketch result = union.getResult(type);
+      assertEquals(result.getLgConfigK(), 4);
+      assertEquals(result.getEstimate(), src.getEstimate());
+      for (final boolean compact : new boolean[] {true, false}) {
+        final byte[] bytes = image(result, compact);
+        assertEquals(HllSketch.heapify(bytes).getEstimate(), src.getEstimate());
+        assertEquals(HllSketch.wrap(MemorySegment.ofArray(bytes)).getEstimate(), src.getEstimate());
+      }
+    }
+  }
+
+  @Test
+  public void checkKxQTolerance() {
+    for (final TgtHllType type : TgtHllType.values()) {
+      final HllSketch sk = sketch(type, 20_000);
+      //without a register of 32 or more the sum is exact
+      byte[] bytes = image(sk, true);
+      putDouble(bytes, KXQ0_DOUBLE, getDouble(bytes, KXQ0_DOUBLE) + Math.pow(2, -31));
+      checkCorrupt(bytes, "does not match the registers");
+      //each register of 32 or more allows a difference of 2^-30
+      sk.couponUpdate(HllUtil.pair(AUX_SLOT_A, 40));
+      final byte[] valid = image(sk, true);
+      bytes = valid.clone();
+      putDouble(bytes, KXQ0_DOUBLE, getDouble(valid, KXQ0_DOUBLE) + Math.pow(2, -31));
+      assertEquals(HllSketch.heapify(bytes).getEstimate(), sk.getEstimate());
+      putDouble(bytes, KXQ0_DOUBLE, getDouble(valid, KXQ0_DOUBLE) + Math.pow(2, -29));
+      checkCorrupt(bytes, "does not match the registers");
+    }
+  }
+
+  @Test
   public void checkHll4RegisterValueRange() {
     //with curMin 60 a stored value of 3 is 63, the largest possible value, and 4 is above it
     for (final boolean compact : new boolean[] {true, false}) {

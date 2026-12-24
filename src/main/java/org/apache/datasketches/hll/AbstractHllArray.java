@@ -267,15 +267,20 @@ abstract class AbstractHllArray extends HllSketchImpl {
     double kxq0 = 0;
     double kxq1 = 0;
     for (int v = 0; v < 32; v++) { kxq0 += counts[v] * invPow2(v); }
-    for (int v = 32; v <= VAL_MASK_6; v++) { kxq1 += counts[v] * invPow2(v); }
+    int numLarge = 0; //registers with a value of 32 or more
+    for (int v = 32; v <= VAL_MASK_6; v++) {
+      kxq1 += counts[v] * invPow2(v);
+      numLarge += counts[v];
+    }
     final double kxq = kxq0 + kxq1;
 
     if (!((host.getTgtHllType() == TgtHllType.HLL_8) && host.isRebuildCurMinNumKxQFlag())) {
       //Only the sum is compared. A union result written by Java before 9.2.0 or by C++ before 5.4.0 can have a KxQ0
       //that is too large, and a KxQ1 that is too small, by 1 for each register with a value of 32 or more.
-      //Then KxQ1 is rounded, by less than 2^-32 for each of these registers.
+      //Then KxQ1 is rounded, so a small difference is allowed for each of these registers. Without them the sum is
+      //exact.
       final double sum = host.getKxQ0() + host.getKxQ1();
-      if (!(Math.abs(sum - kxq) <= (configK * invPow2(30)))) { //also true for NaN
+      if (!(Math.abs(sum - kxq) <= (numLarge * invPow2(30)))) { //also true for NaN
         throw new SketchesArgumentException("Possible Corruption: KxQ " + sum
             + " does not match the registers, expected " + kxq);
       }
@@ -288,11 +293,13 @@ abstract class AbstractHllArray extends HllSketchImpl {
     //The HIP estimate depends on the order of the updates, so it can only be checked roughly. Each update that
     //changes a register adds K / KxQ, which is at least 1 and at most its value for the final registers. A register
     //can change at most VAL_MASK_6 times, and the estimate from before the change to HLL mode is less than K.
+    //A downsampled sketch keeps the HIP estimate of the larger sketch, which can have up to 2^MAX_LOG_K registers.
+    //Its K / KxQ was not larger than that of the downsampled sketch.
     //It is not used if the sketch is out of order, and earlier versions can leave any value there.
     if (!host.isOutOfOrder()) {
       final double hip = host.getHipAccum();
       final int numNonZeros = configK - counts[0];
-      final double maxHip = ((VAL_MASK_6 + 1.0) * configK * configK) / kxq;
+      final double maxHip = ((VAL_MASK_6 + 1.0) * (1 << HllUtil.MAX_LOG_K) * configK) / kxq;
       if (!((hip >= numNonZeros) && (hip <= maxHip))) { //also true for NaN
         throw new SketchesArgumentException("Possible Corruption: HIP estimate " + hip + " is not between "
             + numNonZeros + " and " + maxHip);
