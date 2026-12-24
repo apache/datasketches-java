@@ -472,6 +472,14 @@ public final class VarOptItemsSketch<T> {
   }
 
   /**
+   * Updates this sketch with the given data item with weight 1.0.
+   * @param item an item from a stream of items
+   */
+  public void update(final T item) {
+    update(item, 1.0);
+  }
+
+  /**
    * Randomly decide whether or not to include an item in the sample set.
    *
    * @param item an item of the set being sampled from
@@ -548,6 +556,32 @@ public final class VarOptItemsSketch<T> {
    */
   public static String toString(final MemorySegment seg) {
     return PreambleUtil.preambleToString(seg);
+  }
+
+  /**
+   * Returns the size of a byte array representation of this sketch. May fail for polymorphic item types.
+   *
+   * @param serDe An instance of ArrayOfItemsSerDe
+   * @return the length of a byte array representation of this sketch
+   */
+  public long getSerializedSizeBytes(final ArrayOfItemsSerDe<? super T> serDe) {
+    if ((r_ == 0) && (h_ == 0)) { return getSerializedSizeBytes(serDe, null); }
+    return getSerializedSizeBytes(serDe, data_.get(h_ == 0 ? 1 : 0).getClass());
+  }
+
+  /**
+   * Returns the size of a byte array representation of this sketch. Copies contents into an array of the
+   * specified class to allow for polymorphic types.
+   *
+   * @param serDe An instance of ArrayOfItemsSerDe
+   * @param clazz The class represented by &lt;T&gt;
+   * @return the length of a byte array representation of this sketch
+   */
+  public long getSerializedSizeBytes(final ArrayOfItemsSerDe<? super T> serDe, final Class<?> clazz) {
+    if ((r_ == 0) && (h_ == 0)) { return Family.VAROPT.getMinPreLongs() << 3; }
+    final int preLongs = r_ == 0 ? PreambleUtil.VO_PRELONGS_WARMUP : Family.VAROPT.getMaxPreLongs();
+    final int numMarkBytes = marks_ == null ? 0 : ArrayOfBooleansSerDe.computeBytesNeeded(h_);
+    return (preLongs << 3) + ((long) h_ * Double.BYTES) + numMarkBytes + serDe.sizeOf(getDataSamples(clazz));
   }
 
   /**

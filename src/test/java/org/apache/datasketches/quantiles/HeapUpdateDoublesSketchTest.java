@@ -56,6 +56,21 @@ public class HeapUpdateDoublesSketchTest {
   // if we didn't set the seed. (The probability of failure could be reduced by increasing k.)
   // Setting the seed has now made it deterministic.
   @Test
+  public void kFromEpsilonIsValid() {
+    for (final boolean pmf : new boolean[] {true, false}) {
+      for (double eps = 1.0; eps > 1e-4; eps *= 0.9) {
+        final int k = QuantilesDoublesSketch.getKFromEpsilon(eps, pmf);
+        assertEquals(QuantilesDoublesSketch.builder().setK(k).build().getK(), k);
+        assertTrue(QuantilesDoublesSketch.getNormalizedRankError(k, pmf) <= (eps * (1 + 1e-6)));
+      }
+      for (int k = 2; k <= 32768; k *= 2) {
+        assertEquals(QuantilesDoublesSketch.getKFromEpsilon(QuantilesDoublesSketch.getNormalizedRankError(k, pmf), pmf), k);
+      }
+      assertEquals(QuantilesDoublesSketch.getKFromEpsilon(0, pmf), 32768);
+    }
+  }
+
+  @Test
   public void checkEndToEnd() {
     final int k = 256;
     final UpdatableQuantilesDoublesSketch qs = QuantilesDoublesSketch.builder().setK(k).build();

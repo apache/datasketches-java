@@ -77,6 +77,7 @@ public final class ClassicUtil {
    * Used by Classic Quantiles.
    * Gets the approximate <em>k</em> to use given epsilon, the normalized rank error
    * for the QuantilesDoubleSketch and QuantilesItemsSketch.
+   * The result is rounded up to a power of 2, as these sketches require.
    * @param epsilon the normalized rank error between zero and one.
    * @param pmf if true, this function returns <em>k</em> assuming the input epsilon
    * is the desired "double-sided" epsilon for the getPMF() function. Otherwise, this function
@@ -96,7 +97,7 @@ public final class ClassicUtil {
     final double del = abs(krnd - kdbl);
     //round to closest int if within 1 ppm of the int, otherwise use the ceiling.
     final int k = (int) ((del < 1E-6) ? krnd : ceil(kdbl));
-    return max(MIN_K, min(MAX_K, k));
+    return max(MIN_K, min(MAX_K, ceilingPowerOf2(k)));
   }
 
   /**
