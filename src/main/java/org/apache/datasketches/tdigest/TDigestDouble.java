@@ -376,8 +376,11 @@ public final class TDigestDouble {
    */
   public long getSerializedSizeBytes() {
     compress(); // side effect
-    return (getPreambleLongs() * Long.BYTES)
-    + (isEmpty() ? 0 : (isSingleValue() ? Double.BYTES : (2 * Double.BYTES) + ((long) (Double.BYTES + Long.BYTES) * numCentroids_)));
+    final long preambleBytes = (long) getPreambleLongs() * Long.BYTES;
+    if (isEmpty()) { return preambleBytes; }
+    if (isSingleValue()) { return preambleBytes + Double.BYTES; }
+    //min and max, then the mean and weight of each centroid
+    return preambleBytes + (2L * Double.BYTES) + ((long) numCentroids_ * (Double.BYTES + Long.BYTES));
   }
 
   /**
