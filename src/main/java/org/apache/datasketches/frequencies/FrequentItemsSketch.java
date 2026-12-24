@@ -508,12 +508,12 @@ public class FrequentItemsSketch<T> {
    * @param serDe an instance of ArrayOfItemsSerDe
    * @return the length of a byte array representation of this sketch
    */
-  public int getSerializedSizeBytes(final ArrayOfItemsSerDe<T> serDe) {
+  public long getSerializedSizeBytes(final ArrayOfItemsSerDe<T> serDe) {
     if (isEmpty()) { return 8; }
     final int activeItems = getNumActiveItems();
     //a purge may have removed all items
     final int itemBytes = (activeItems > 0) ? serDe.sizeOf(hashMap.getActiveKeys()) : 0;
-    return ((Family.FREQUENCY.getMaxPreLongs() + activeItems) << 3) + itemBytes;
+    return ((long) (Family.FREQUENCY.getMaxPreLongs() + activeItems) << 3) + itemBytes;
   }
 
   /**

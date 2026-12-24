@@ -57,6 +57,34 @@ public class TDigestDoubleTest {
   }
 
   @Test
+  public void centroidIteratorDoesNotChangeTheSketch() {
+    final TDigestDouble td = new TDigestDouble((short) 100);
+    final TDigestDouble same = new TDigestDouble((short) 100);
+    for (int i = 0; i < 10_000; i++) {
+      final double value = (i * 7919L) % 10_007;
+      td.update(value);
+      same.update(value);
+      if ((i % 97) == 0) {
+        final String before = td.toString(true);
+        td.iterator();
+        assertEquals(td.toString(true), before);
+      }
+    }
+    //the iterator returns the centroids that are serialized
+    final TDigestDoubleIterator it = td.iterator();
+    final byte[] bytes = td.toByteArray();
+    assertEquals(bytes, same.toByteArray());
+    final MemorySegment seg = MemorySegment.ofArray(bytes);
+    long offset = 32;
+    while (it.next()) {
+      assertEquals(it.getMean(), seg.get(ValueLayout.JAVA_DOUBLE_UNALIGNED, offset));
+      assertEquals(it.getWeight(), seg.get(ValueLayout.JAVA_LONG_UNALIGNED, offset + 8));
+      offset += 16;
+    }
+    assertEquals(offset, bytes.length);
+  }
+
+  @Test
   public void serializedSize() {
     final TDigestDouble td = new TDigestDouble((short) 100);
     for (int i = 0; i < 2000; i++) {

@@ -374,21 +374,25 @@ public final class TDigestDouble {
    * Computes size needed to serialize the current state.
    * @return size in bytes needed to serialize this tdigest
    */
-  public int getSerializedSizeBytes() {
+  public long getSerializedSizeBytes() {
     compress(); // side effect
     return (getPreambleLongs() * Long.BYTES)
-    + (isEmpty() ? 0 : (isSingleValue() ? Double.BYTES : (2 * Double.BYTES) + ((Double.BYTES + Long.BYTES) * numCentroids_)));
+    + (isEmpty() ? 0 : (isSingleValue() ? Double.BYTES : (2 * Double.BYTES) + ((long) (Double.BYTES + Long.BYTES) * numCentroids_)));
   }
 
   /**
    * Returns an iterator over the centroids, in ascending order of their means.
-   * It iterates over a copy, so later changes to this TDigest do not affect it.
+   * Buffered values are included. It iterates over a copy, so it does not change this TDigest, and later changes
+   * to this TDigest do not affect it.
    * @return an iterator over the centroids
    */
   public TDigestDoubleIterator iterator() {
-    compress(); // side effect
-    return new TDigestDoubleIterator(Arrays.copyOf(centroidMeans_, numCentroids_),
-        Arrays.copyOf(centroidWeights_, numCentroids_));
+    final TDigestDouble copy = new TDigestDouble(reverseMerge_, k_, minValue_, maxValue_,
+        Arrays.copyOf(centroidMeans_, numCentroids_), Arrays.copyOf(centroidWeights_, numCentroids_), centroidsWeight_,
+        Arrays.copyOf(bufferValues_, numBuffered_));
+    copy.compress();
+    return new TDigestDoubleIterator(Arrays.copyOf(copy.centroidMeans_, copy.numCentroids_),
+        Arrays.copyOf(copy.centroidWeights_, copy.numCentroids_));
   }
 
   /**
@@ -397,7 +401,7 @@ public final class TDigestDouble {
    */
   public byte[] toByteArray() {
     compress(); // side effect
-    final byte[] bytes = new byte[getSerializedSizeBytes()];
+    final byte[] bytes = new byte[(int) getSerializedSizeBytes()];
     final PositionalSegment posSeg = PositionalSegment.wrap(MemorySegment.ofArray(bytes));
     posSeg.setByte((byte) getPreambleLongs());
     posSeg.setByte(SERIAL_VERSION);
