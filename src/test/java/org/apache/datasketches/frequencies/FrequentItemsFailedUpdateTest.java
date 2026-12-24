@@ -87,6 +87,38 @@ public class FrequentItemsFailedUpdateTest {
   }
 
   @Test
+  public void failedMergeLeavesValidSketch() {
+    try {
+      final FrequentItemsSketch<Item> other = new FrequentItemsSketch<>(64);
+      for (int i = 0; i < 500; i++) { other.update(new Item(i), 1 + (i % 5)); }
+      assertTrue(other.getMaximumError() > 0);
+      for (final int n : new int[] {0, 20}) { //into an empty sketch and into one with items
+        boolean failed = true;
+        for (int calls = 0; failed; calls++) { //fail each of the calls in turn, until the merge succeeds
+          final FrequentItemsSketch<Item> sk = new FrequentItemsSketch<>(64);
+          for (int i = 0; i < n; i++) { sk.update(new Item(1000 + i), 3); }
+          Item.callsLeft = calls;
+          try {
+            sk.merge(other);
+            failed = false;
+          } catch (final IllegalStateException e) { /* expected */ }
+          Item.callsLeft = Integer.MAX_VALUE;
+          assertTrue(sk.getMaximumError() >= other.getMaximumError());
+          assertTrue(sk.getStreamLength() <= ((3 * n) + other.getStreamLength()));
+          long sum = sk.getMaximumError();
+          for (final FrequentItemsSketch.Row<Item> row : sk.getFrequentItems(0, ErrorType.NO_FALSE_NEGATIVES)) {
+            sum += row.getLowerBound();
+          }
+          assertTrue(sum <= sk.getStreamLength(), sum + " > " + sk.getStreamLength());
+          if (!failed) { assertEquals(sk.getStreamLength(), (3 * n) + other.getStreamLength()); }
+        }
+      }
+    } finally {
+      Item.callsLeft = Integer.MAX_VALUE;
+    }
+  }
+
+  @Test
   public void errorBoundHoldsAfterFailedMerge() {
     try {
       final FrequentItemsSketch<Item> other = new FrequentItemsSketch<>(8);
