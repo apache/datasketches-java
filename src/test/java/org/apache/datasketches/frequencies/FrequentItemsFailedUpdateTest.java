@@ -104,13 +104,13 @@ public class FrequentItemsFailedUpdateTest {
           } catch (final IllegalStateException e) { /* expected */ }
           Item.callsLeft = Integer.MAX_VALUE;
           assertTrue(sk.getMaximumError() >= other.getMaximumError());
-          assertTrue(sk.getStreamLength() <= ((3 * n) + other.getStreamLength()));
+          assertTrue(sk.getStreamLength() <= ((3L * n) + other.getStreamLength()));
           long sum = sk.getMaximumError();
           for (final FrequentItemsSketch.Row<Item> row : sk.getFrequentItems(0, ErrorType.NO_FALSE_NEGATIVES)) {
             sum += row.getLowerBound();
           }
           assertTrue(sum <= sk.getStreamLength(), sum + " > " + sk.getStreamLength());
-          if (!failed) { assertEquals(sk.getStreamLength(), (3 * n) + other.getStreamLength()); }
+          if (!failed) { assertEquals(sk.getStreamLength(), (3L * n) + other.getStreamLength()); }
         }
       }
     } finally {
