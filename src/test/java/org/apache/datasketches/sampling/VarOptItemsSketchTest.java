@@ -534,6 +534,22 @@ public class VarOptItemsSketchTest {
     assertEquals(sketch.getTotalWtR(), totalWeight);
   }
 
+  // Here the lightest item in H and tau can be equal except for rounding, which update() must accept.
+  @Test
+  public void checkMinWeightEqualToTau() {
+    for (int t = 0; t < 100; t++) {
+      final VarOptItemsSketch<Long> sketch = VarOptItemsSketch.newInstance(8);
+      double weight = 0;
+      for (long i = 0; i < 200; i++) {
+        final double w = 0.1 + (0.1 * (i % 7));
+        sketch.update(i, w);
+        weight += w;
+      }
+      assertEquals(sketch.getN(), 200);
+      assertEquals(sketch.estimateSubsetSum(_ -> true).getEstimate(), weight, EPS * weight);
+    }
+  }
+
   @Test
   public void checkReset() {
     final int k = 25;

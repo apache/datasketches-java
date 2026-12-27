@@ -331,7 +331,7 @@ public final class VarOptItemsSketch<T> {
     if (numPreLongs == Family.VAROPT.getMaxPreLongs()) {
       if (rCount > 0) {
         totalRWeight = extractTotalRWeight(srcSeg);
-        if (Double.isNaN(totalRWeight) || (totalRWeight <= 0.0)) {
+        if (!Double.isFinite(totalRWeight) || (totalRWeight <= 0.0)) {
           throw new SketchesArgumentException("Possible Corruption: deserializing in full mode "
                   + "but invalid R region weight. Found r = " + rCount
                   + ", R region weight = " + totalRWeight);
@@ -349,6 +349,16 @@ public final class VarOptItemsSketch<T> {
     if (((rCount > 0) && (((long) hCount + rCount) != k)) || ((rCount == 0) && (hCount > k))) {
       throw new SketchesArgumentException("Possible Corruption: H and R region counts " + hCount + " and "
           + rCount + " are not valid for k = " + k);
+    }
+    // The sketch keeps every item, all of them in H, until n passes k. Then it starts sampling, with items in R.
+    if (rCount == 0) {
+      if (n != hCount) {
+        throw new SketchesArgumentException("Possible Corruption: n must equal the H region count " + hCount
+            + " when there are no items in the R region: " + n);
+      }
+    } else if ((n <= k) || (numPreLongs != VO_PRELONGS_FULL)) {
+      throw new SketchesArgumentException("Possible Corruption: items in the R region need n > k and "
+          + VO_PRELONGS_FULL + " preLongs. Found n = " + n + ", k = " + k + ", preLongs = " + numPreLongs);
     }
     final int totalItems = hCount + rCount;
     int allocatedItems = k + 1; // default to full
@@ -377,9 +387,12 @@ public final class VarOptItemsSketch<T> {
 
     // can't use Arrays.asList(wts) since double[] rather than Double[]
     for (int i = 0; i < hCount; ++ i) {
-      if (wts[i] <= 0.0) {
+      if (!(wts[i] > 0.0)) { //also true for NaN
       throw new SketchesArgumentException("Possible Corruption: "
               + "Non-positive weight in heapify(): " + wts[i]);
+      }
+      if (Double.isInfinite(wts[i])) {
+        throw new SketchesArgumentException("Possible Corruption: Infinite weight in heapify()");
       }
       weightList.add(wts[i]);
     }
@@ -717,11 +730,12 @@ public final class VarOptItemsSketch<T> {
    */
   VarOptItemsSketch<T> copyAndSetN(final boolean asSketch, final long adjustedN) {
     final VarOptItemsSketch<T> sketch;
-    sketch = new VarOptItemsSketch<>(data_, weights_, k_,n_,
+    // Copy the lists, because the caller or the user can change the new sketch.
+    sketch = new VarOptItemsSketch<>(new ArrayList<>(data_), new ArrayList<>(weights_), k_,n_,
             currItemsAlloc_, rf_, h_, r_, totalWtR_);
 
     if (!asSketch) {
-      sketch.marks_ = marks_;
+      sketch.marks_ = marks_ == null ? null : new ArrayList<>(marks_);
       sketch.numMarksInH_ = numMarksInH_;
     }
 
@@ -846,7 +860,8 @@ public final class VarOptItemsSketch<T> {
       updateWarmupPhase(item, weight, mark);
     } else {
       // sketch is in estimation mode, so we can make the following check
-      assert (h_ == 0) || (peekMin() >= getTau());
+      // the two can be equal except for rounding
+      assert (h_ == 0) || (peekMin() >= (getTau() * (1.0 - 1e-10)));
 
       // what tau would be if deletion candidates turn out to be R plus the new item
       // note: (r_ + 1) - 1 is intentional

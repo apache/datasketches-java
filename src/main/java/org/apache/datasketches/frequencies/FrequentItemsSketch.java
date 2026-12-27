@@ -473,6 +473,10 @@ public class FrequentItemsSketch<T> {
    * This function merges the other sketch into this one.
    * The other sketch may be of a different size.
    *
+   * <p>If this throws, for example because there is not enough memory, this sketch may contain only some of the
+   * items of the other sketch. It is still valid: its estimates and error bounds hold for its own stream and the
+   * items that were merged. Merging the other sketch again would count those items twice.</p>
+   *
    * @param other sketch of this class
    * @return a sketch whose estimates are within the guarantees of the
    * largest error tolerance of the two merged sketches.
@@ -483,10 +487,12 @@ public class FrequentItemsSketch<T> {
     final long streamLen = streamWeight + other.streamWeight; //capture before merge
 
     final ReversePurgeItemHashMap.Iterator<T> iter = other.hashMap.iterator();
+    //Both first, so that the error bound holds and offset <= streamWeight even if an update throws.
+    streamWeight += other.offset;
+    offset += other.offset;
     while (iter.next()) { //this may add to offset during rebuilds
       this.update(iter.getKey(), iter.getValue());
     }
-    offset += other.offset;
     streamWeight = streamLen; //corrected streamWeight
     return this;
   }
@@ -609,20 +615,27 @@ public class FrequentItemsSketch<T> {
     if (count < 0) {
       throw new SketchesArgumentException("Count may not be negative");
     }
-    streamWeight += count;
-    hashMap.adjustOrPutValue(item, count);
+    final int added = hashMap.adjustOrPutValue(item, count);
 
     if (getNumActiveItems() > curMapCap) { //over the threshold, we need to do something
-      if (hashMap.getLgLength() < lgMaxMapSize) { //below tgt size, we can grow
-        hashMap.resize(2 * hashMap.getLength());
-        curMapCap = hashMap.getCapacity();
-      } else { //At tgt size, must purge
-        offset += hashMap.purge(sampleSize);
-        if (getNumActiveItems() > getMaximumMapCapacity()) {
-          throw new SketchesStateException("Purge did not reduce active items.");
+      boolean done = false;
+      try {
+        if (hashMap.getLgLength() < lgMaxMapSize) { //below tgt size, we can grow
+          hashMap.resize(2 * hashMap.getLength());
+          curMapCap = hashMap.getCapacity();
+        } else { //At tgt size, must purge
+          offset += hashMap.purge(sampleSize);
         }
+        done = true;
+      } finally {
+        //if that failed, leave the sketch as it was before this update
+        if (!done && (added >= 0)) { hashMap.removeLastAdded(added); }
+      }
+      if (getNumActiveItems() > getMaximumMapCapacity()) {
+        throw new SketchesStateException("Purge did not reduce active items.");
       }
     }
+    streamWeight += count;
   }
 
   /**

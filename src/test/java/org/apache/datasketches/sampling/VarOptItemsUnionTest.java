@@ -71,6 +71,56 @@ public class VarOptItemsUnionTest {
   }
 
   @Test
+  public void updateOfResultLeavesUnionUnchanged() {
+    final ArrayOfLongsSerDe serDe = new ArrayOfLongsSerDe();
+    final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(16);
+    union.update(getUnweightedLongsVIS(16, 10));
+    final byte[] before = union.toByteArray(serDe);
+    final VarOptItemsSketch<Long> result = union.getResult();
+    for (long i = 0; i < 40; i++) { result.update(i, 5.0); }
+    assertEquals(result.getN(), 50);
+    assertEquals(union.toByteArray(serDe), before);
+  }
+
+  // getResult() moves marked items into the R region of the result. That must not change the union.
+  @Test
+  public void getResultLeavesUnionUnchanged() {
+    final ArrayOfLongsSerDe serDe = new ArrayOfLongsSerDe();
+    for (int n1 = 0; n1 <= 60; n1 += 5) {
+      for (int n2 = 1; n2 <= 60; n2 += 6) {
+        final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(16);
+        double weight = 0;
+        for (final int n : new int[] {n1, n2}) {
+          final VarOptItemsSketch<Long> sketch = VarOptItemsSketch.newInstance(n == n1 ? 12 : 20);
+          for (long i = 0; i < n; i++) {
+            sketch.update(i, 1.0 + ((i * i) % 11));
+            weight += 1.0 + ((i * i) % 11);
+          }
+          union.update(sketch);
+        }
+        final byte[] before = union.toByteArray(serDe, Long.class);
+        for (int i = 0; i < 3; i++) {
+          final VarOptItemsSketch<Long> result = union.getResult();
+          assertEquals(result.getN(), n1 + n2);
+          assertEquals(result.estimateSubsetSum(_ -> true).getEstimate(), weight, 1e-9 * weight);
+          assertEquals(union.toByteArray(serDe, Long.class), before);
+        }
+      }
+    }
+  }
+
+  @Test
+  public void serializeGadgetWithNoItemsInH() {
+    final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(16);
+    union.update(getUnweightedLongsVIS(16, 100)); //equal weights, so every sample is in the R region
+    assertEquals(union.getResult().getHRegionCount(), 0);
+    final ArrayOfLongsSerDe serDe = new ArrayOfLongsSerDe();
+    final byte[] bytes = union.toByteArray(serDe);
+    assertEquals(bytes, union.toByteArray(serDe, Long.class));
+    assertEquals(VarOptItemsUnion.heapify(MemorySegment.ofArray(bytes), serDe).getResult().getN(), 100);
+  }
+
+  @Test
   public void unionEmptySketch() {
     final int k = 2048;
     final ArrayOfStringsSerDe serDe = new ArrayOfStringsSerDe();
@@ -331,6 +381,71 @@ public class VarOptItemsUnionTest {
     union1.update(vis);
     union2.update(ris);
     compareUnionsEquivalent(union1, union2);
+  }
+
+  // In a sampling sketch no item in H may be lighter than tau, the average weight of the items in R.
+  @Test
+  public void resultHasNoItemInHLighterThanTau() {
+    for (int n1 = 0; n1 <= 60; n1 += 2) {
+      for (int n2 = 1; n2 <= 60; n2 += 2) {
+        final VarOptItemsSketch<Long> sk1 = VarOptItemsSketch.newInstance(12);
+        for (long i = 0; i < n1; i++) { sk1.update(i, 1.0 + ((i * i) % 11)); }
+        final VarOptItemsSketch<Long> sk2 = VarOptItemsSketch.newInstance(20);
+        for (long i = 0; i < n2; i++) { sk2.update(i, 1.0 + ((i * i) % 11)); }
+        final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(16);
+        union.update(sk1);
+        union.update(sk2);
+        final VarOptItemsSketch<Long> result = union.getResult();
+        if (result.getRRegionCount() == 0) { continue; }
+        final double tau = result.getTau();
+        for (int i = 0; i < result.getHRegionCount(); i++) {
+          assertTrue(result.getWeight(i) >= (tau * (1 - EPS)), n1 + ", " + n2 + ": " + result.getWeight(i) + " < " + tau);
+        }
+      }
+    }
+  }
+
+  // Estimates must stay unbiased when the result of a union is updated.
+  @Test
+  public void updatedResultIsUnbiased() {
+    final int trials = 2000;
+    double sum = 0;
+    for (int t = 0; t < trials; t++) {
+      final VarOptItemsSketch<Long> light = VarOptItemsSketch.newInstance(20);
+      for (long i = 1; i <= 10; i++) { light.update(-i, 0.4 + (0.1 * i)); } //total weight 9.5, all lighter than tau
+      final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(32);
+      union.update(getUnweightedLongsVIS(8, 80)); //tau = 10
+      union.update(light);
+      final VarOptItemsSketch<Long> result = union.getResult();
+      for (long i = 0; i < 60; i++) { result.update(1000 + i, 2.0); }
+      sum += result.estimateSubsetSum(item -> item < 0).getEstimate();
+    }
+    //The standard deviation of one estimate is about 13, so this allows for about 10 standard deviations of the mean.
+    assertEquals(sum / trials, 9.5, 3.0);
+  }
+
+  // The weights moved to R add up to the outer tau numerator, except for rounding, which grows with the weights.
+  @Test
+  public void unionSamplingSketchesWithLargeWeights() {
+    final VarOptItemsSketch<Long> heavy = VarOptItemsSketch.newInstance(20);
+    for (long i = 1; i <= 5; i++) { heavy.update(-i, 5e7); }
+    for (final int k : new int[] {20, 64}) {
+      for (int n = k + 1; n <= (k + 200); n++) {
+        final VarOptItemsSketch<Long> sketch = VarOptItemsSketch.newInstance(k);
+        double weight = 5 * 5e7;
+        for (long i = 0; i < n; i++) {
+          final double w = 1e6 * (0.1 + (0.01 * (i % 13)));
+          sketch.update(i, w);
+          weight += 3 * w;
+        }
+        final VarOptItemsUnion<Long> union = VarOptItemsUnion.newInstance(256);
+        for (int i = 0; i < 3; i++) { union.update(sketch); }
+        union.update(heavy);
+        final VarOptItemsSketch<Long> result = union.getResult();
+        assertEquals(result.getN(), (3L * n) + 5);
+        assertEquals(result.estimateSubsetSum(_ -> true).getEstimate(), weight, EPS * weight);
+      }
+    }
   }
 
   @Test
