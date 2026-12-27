@@ -24,6 +24,8 @@ import static org.apache.datasketches.quantilescommon.QuantileSearchCriteria.INC
 import static org.apache.datasketches.quantilescommon.QuantilesUtil.evenlySpacedDoubles;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertThrows;
+import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.fail;
 
 import java.lang.foreign.MemorySegment;
@@ -46,6 +48,30 @@ public class ReqSketchTest {
   //To control debug printing:
   private final static int skDebug = 0; // sketch debug printing: 0 = none, 1 = summary, 2 = extensive detail
   private final static int iDebug = 0;  // debug printing for individual tests below, same scale as above
+
+  @Test
+  public void quantileBoundsNearTheEnds() {
+    for (final boolean hra : new boolean[] {true, false}) {
+      final ReqSketch sk = ReqSketch.builder().setK(12).setHighRankAccuracy(hra).build();
+      final int n = 100_000;
+      for (int i = 0; i < n; i++) { sk.update(i); }
+      for (final double rank : new double[] {0, 1e-4, 0.01, 0.5, 0.99, 0.9999, 1}) {
+        final float q = sk.getQuantile(rank);
+        assertTrue(sk.getQuantileLowerBound(rank) <= q);
+        assertTrue(sk.getQuantileUpperBound(rank) >= q);
+        for (int sd = 1; sd <= 3; sd++) {
+          assertTrue(sk.getQuantileLowerBound(rank, sd) <= q);
+          assertTrue(sk.getQuantileUpperBound(rank, sd) >= q);
+        }
+      }
+      assertEquals(hra ? sk.getQuantileLowerBound(0) : sk.getQuantileUpperBound(1),
+          hra ? sk.getQuantile(0) : sk.getQuantile(1));
+      for (final double rank : new double[] {-0.001, 1.001, Double.NaN}) {
+        assertThrows(SketchesArgumentException.class, () -> sk.getQuantileLowerBound(rank));
+        assertThrows(SketchesArgumentException.class, () -> sk.getQuantileUpperBound(rank, 1));
+      }
+    }
+  }
 
   @Test
   public void bigTest() { //ALL IN EXACT MODE

@@ -38,6 +38,36 @@ import org.testng.annotations.Test;
 
 public class CountMinSketchTest {
 
+  @SuppressWarnings("deprecation")
+  @Test
+  public void gettersAndDeprecatedGetters() {
+    final CountMinSketch sketch = new CountMinSketch(3, 100, 1234567);
+    sketch.update(1L, 5);
+    assertEquals(sketch.getNumHashes(), (byte) 3);
+    assertEquals(sketch.getNumBuckets(), 100);
+    assertEquals(sketch.getSeed(), 1234567);
+    assertEquals(sketch.getTotalWeight(), 5);
+    assertEquals(sketch.getNumHashes_(), sketch.getNumHashes());
+    assertEquals(sketch.getNumBuckets_(), sketch.getNumBuckets());
+    assertEquals(sketch.getSeed_(), sketch.getSeed());
+    assertEquals(sketch.getTotalWeight_(), sketch.getTotalWeight());
+  }
+
+  @Test
+  public void serializedSizeAndToString() {
+    final CountMinSketch sketch = new CountMinSketch(4, 100, 1234567);
+    assertEquals(sketch.getSerializedSizeBytes(), sketch.toByteArray().length);
+    assertTrue(sketch.toString().contains("Filled bins    : 0"));
+    sketch.update(1L, 5);
+    assertEquals(sketch.getSerializedSizeBytes(), sketch.toByteArray().length);
+    final String s = sketch.toString();
+    assertTrue(s.contains("Num hashes     : 4"));
+    assertTrue(s.contains("Num buckets    : 100"));
+    assertTrue(s.contains("Total weight   : 5"));
+    assertTrue(s.contains("Capacity bins  : 400"));
+    assertTrue(s.contains("Filled bins    : 4"));
+  }
+
   @Test
   public void createNewCountMinSketchTest() throws Exception {
     assertThrows(SketchesArgumentException.class, () -> new CountMinSketch(5, 1, 123));
@@ -47,9 +77,9 @@ public class CountMinSketchTest {
     final long seed = 1234567;
     final CountMinSketch c = new CountMinSketch(numHashes, numBuckets, seed);
 
-    assertEquals(c.getNumHashes_(), numHashes);
-    assertEquals(c.getNumBuckets_(), numBuckets);
-    assertEquals(c.getSeed_(), seed);
+    assertEquals(c.getNumHashes(), numHashes);
+    assertEquals(c.getNumBuckets(), numBuckets);
+    assertEquals(c.getSeed(), seed);
     assertTrue(c.isEmpty());
   }
 
@@ -103,7 +133,7 @@ public class CountMinSketchTest {
     insertedWeights += (long) w1;
     c.update(x, (long) w1);
     assertEquals(c.getEstimate(x), insertedWeights);
-    assertEquals(c.getTotalWeight_(), insertedWeights);
+    assertEquals(c.getTotalWeight(), insertedWeights);
     assertTrue(c.getEstimate(x) <= c.getUpperBound(x));
     assertTrue(c.getEstimate(x) >= c.getLowerBound(x));
   }
@@ -113,7 +143,7 @@ public class CountMinSketchTest {
     final CountMinSketch c = new CountMinSketch(1, 5, 123456);
     c.update("x", 1);
     c.update("y", -1);
-    assertEquals(c.getTotalWeight_(), 2);
+    assertEquals(c.getTotalWeight(), 2);
     assertEquals(c.getEstimate("x"), 1);
     assertEquals(c.getEstimate("y"), -1);
   }
@@ -180,13 +210,13 @@ public class CountMinSketchTest {
     final byte numHashes = CountMinSketch.suggestNumHashes(confidence);
     final CountMinSketch c = new CountMinSketch(numHashes, numBuckets, seed);
 
-    final byte sHashes = c.getNumHashes_();
-    final int sBuckets = c.getNumBuckets_();
-    final long sSeed = c.getSeed_();
+    final byte sHashes = c.getNumHashes();
+    final int sBuckets = c.getNumBuckets();
+    final long sSeed = c.getSeed();
     final CountMinSketch s = new CountMinSketch(sHashes, sBuckets, sSeed);
 
     c.merge(s);
-    assertEquals(c.getTotalWeight_(), 0);
+    assertEquals(c.getTotalWeight(), 0);
 
     final long[] data = {2, 3, 5, 7};
     for (final long d : data) {
@@ -195,7 +225,7 @@ public class CountMinSketchTest {
     }
     c.merge(s);
 
-    assertEquals(c.getTotalWeight_(), 2 * s.getTotalWeight_());
+    assertEquals(c.getTotalWeight(), 2 * s.getTotalWeight());
 
     for (final long d : data) {
       assertTrue(c.getEstimate(d) <= c.getUpperBound(d));
@@ -214,12 +244,12 @@ public class CountMinSketchTest {
     assertThrows(SketchesArgumentException.class, () -> CountMinSketch.deserialize(b, seed - 1));
 
     final CountMinSketch d = CountMinSketch.deserialize(b, seed);
-    assertEquals(d.getNumHashes_(), c.getNumHashes_());
-    assertEquals(d.getNumBuckets_(), c.getNumBuckets_());
-    assertEquals(d.getSeed_(), c.getSeed_());
+    assertEquals(d.getNumHashes(), c.getNumHashes());
+    assertEquals(d.getNumBuckets(), c.getNumBuckets());
+    assertEquals(d.getSeed(), c.getSeed());
     final long zero = 0;
     assertEquals(d.getEstimate(zero), c.getEstimate(zero));
-    assertEquals(d.getTotalWeight_(), c.getTotalWeight_());
+    assertEquals(d.getTotalWeight(), c.getTotalWeight());
   }
 
   @Test
@@ -237,10 +267,10 @@ public class CountMinSketchTest {
     assertThrows(SketchesArgumentException.class, () -> CountMinSketch.deserialize(b, seed - 1));
     final CountMinSketch d = CountMinSketch.deserialize(b, seed);
 
-    assertEquals(d.getNumHashes_(), c.getNumHashes_());
-    assertEquals(d.getNumBuckets_(), c.getNumBuckets_());
-    assertEquals(d.getSeed_(), c.getSeed_());
-    assertEquals(d.getTotalWeight_(), c.getTotalWeight_());
+    assertEquals(d.getNumHashes(), c.getNumHashes());
+    assertEquals(d.getNumBuckets(), c.getNumBuckets());
+    assertEquals(d.getSeed(), c.getSeed());
+    assertEquals(d.getTotalWeight(), c.getTotalWeight());
 
     for (long i = 0; i < 10; i++) {
       assertEquals(d.getEstimate(i), c.getEstimate(i));
@@ -431,7 +461,7 @@ public class CountMinSketchTest {
   @Test
   public void publicConstructorsUseDefaultSeedAndVersion2() {
     final CountMinSketch dflt = new CountMinSketch(2, 9);
-    assertEquals(dflt.getSeed_(), org.apache.datasketches.common.Util.DEFAULT_UPDATE_SEED);
+    assertEquals(dflt.getSeed(), org.apache.datasketches.common.Util.DEFAULT_UPDATE_SEED);
     assertEquals(dflt.getSerialVersion(), CountMinSketch.SERIAL_VERSION_2);
     assertEquals(dflt.toByteArray(), new CountMinSketch(2, 9, SPEC_SEED).toByteArray());
 
@@ -451,9 +481,9 @@ public class CountMinSketchTest {
       assertThrows(SketchesArgumentException.class, () -> new CountMinSketch(bad, 9));
     }
     final CountMinSketch max = new CountMinSketch(127, 3);
-    assertEquals(max.getNumHashes_(), (byte) 127);
-    final CountMinSketch copy = CountMinSketch.deserialize(max.toByteArray(), max.getSeed_());
-    assertEquals(copy.getNumHashes_(), (byte) 127);
+    assertEquals(max.getNumHashes(), (byte) 127);
+    final CountMinSketch copy = CountMinSketch.deserialize(max.toByteArray(), max.getSeed());
+    assertEquals(copy.getNumHashes(), (byte) 127);
   }
 
   private static void assertBuckets(final long seed, final long item, final int... buckets) {
@@ -505,8 +535,8 @@ public class CountMinSketchTest {
 
     final CountMinSketch d = CountMinSketch.deserialize(image[0], seed);
     assertTrue(d.isEmpty());
-    assertEquals(d.getNumHashes_(), (byte) numHashes);
-    assertEquals(d.getNumBuckets_(), numBuckets);
+    assertEquals(d.getNumHashes(), (byte) numHashes);
+    assertEquals(d.getNumBuckets(), numBuckets);
     assertEquals(d.getEstimate(42L), 0);
     assertEquals(d.toByteArray(), image[0]);
   }

@@ -33,6 +33,7 @@ import org.apache.datasketches.quantilescommon.FloatsSketchSortedView;
 import org.apache.datasketches.quantilescommon.QuantileSearchCriteria;
 import org.apache.datasketches.quantilescommon.QuantilesAPI;
 import org.apache.datasketches.quantilescommon.QuantilesFloatsSketchIterator;
+import org.apache.datasketches.quantilescommon.QuantilesUtil;
 
 /**
  * This Relative Error Quantiles Sketch is the Java implementation based on the paper
@@ -319,12 +320,12 @@ public final class ReqSketch extends BaseReqSketch {
    */
   @Override
   public float getQuantileLowerBound(final double rank) {
-    return getQuantile(getRankLowerBound(rank, 2), INCLUSIVE);
+    return getQuantileAtBound(rank, getRankLowerBound(rank, 2));
   }
 
   @Override
   public float getQuantileLowerBound(final double rank, final int numStdDev) {
-    return getQuantile(getRankLowerBound(rank, numStdDev), INCLUSIVE);
+    return getQuantileAtBound(rank, getRankLowerBound(rank, numStdDev));
   }
 
   /**
@@ -334,12 +335,19 @@ public final class ReqSketch extends BaseReqSketch {
    */
   @Override
   public float getQuantileUpperBound(final double rank) {
-    return getQuantile(getRankUpperBound(rank, 2), INCLUSIVE);
+    return getQuantileAtBound(rank, getRankUpperBound(rank, 2));
   }
 
   @Override
   public float getQuantileUpperBound(final double rank, final int numStdDev) {
-    return getQuantile(getRankUpperBound(rank, numStdDev), INCLUSIVE);
+    return getQuantileAtBound(rank, getRankUpperBound(rank, numStdDev));
+  }
+
+  //A bound of a rank near 0 or 1 can be outside of [0, 1], where there are no quantiles.
+  private float getQuantileAtBound(final double rank, final double rankBound) {
+    if (isEmpty()) { throw new IllegalArgumentException(QuantilesAPI.EMPTY_MSG); }
+    QuantilesUtil.checkNormalizedRankBounds(rank);
+    return getQuantile(Math.max(0.0, Math.min(1.0, rankBound)), INCLUSIVE);
   }
 
   @Override

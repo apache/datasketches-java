@@ -31,7 +31,9 @@ import static org.testng.Assert.fail;
 
 import java.lang.foreign.MemorySegment;
 
+import org.apache.datasketches.common.ArrayOfBooleansSerDe;
 import org.apache.datasketches.common.ArrayOfLongsSerDe;
+import org.apache.datasketches.common.ArrayOfNumbersSerDe;
 import org.apache.datasketches.common.ArrayOfStringsSerDe;
 import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.ResizeFactor;
@@ -41,6 +43,44 @@ import org.testng.annotations.Test;
 
 public class VarOptItemsSketchTest {
   static final double EPS = 1e-10;
+
+  @Test
+  public void updateWithoutWeight() {
+    final VarOptItemsSketch<Long> sketch = VarOptItemsSketch.newInstance(10);
+    for (long i = 0; i < 10; i++) { sketch.update(i); }
+    final VarOptItemsSamples<Long> samples = sketch.getSketchSamples();
+    for (int i = 0; i < 10; i++) { assertEquals(samples.weights(i), 1.0); }
+    for (long i = 10; i < 1000; i++) { sketch.update(i); }
+    assertEquals(sketch.getN(), 1000);
+    assertEquals(sketch.estimateSubsetSum(_ -> true).getEstimate(), 1000.0, 1e-9);
+  }
+
+  @Test
+  public void serializedSize() {
+    final ArrayOfStringsSerDe strings = new ArrayOfStringsSerDe();
+    final ArrayOfBooleansSerDe booleans = new ArrayOfBooleansSerDe();
+    final ArrayOfNumbersSerDe numbers = new ArrayOfNumbersSerDe();
+    for (final int n : new int[] {0, 1, 9, 10, 11, 500}) {
+      for (final boolean heavy : new boolean[] {false, true}) {
+        final VarOptItemsSketch<String> sk = VarOptItemsSketch.newInstance(10);
+        final VarOptItemsSketch<String> gadget = VarOptItemsSketch.newInstanceAsGadget(10);
+        final VarOptItemsSketch<Boolean> bits = VarOptItemsSketch.newInstance(10);
+        final VarOptItemsSketch<Number> mixed = VarOptItemsSketch.newInstance(10);
+        for (int i = 0; i < n; i++) {
+          final double weight = heavy && (i < 3) ? 1e6 : 1.0;
+          sk.update("item é " + (i * i), weight);
+          gadget.update("item " + i, weight, (i % 2) == 0);
+          bits.update((i % 3) == 0, weight);
+          mixed.update((i % 2) == 0 ? Integer.valueOf(i) : Double.valueOf(i), weight);
+        }
+        assertEquals(sk.getSerializedSizeBytes(strings), sk.toByteArray(strings).length);
+        assertEquals(gadget.getSerializedSizeBytes(strings), gadget.toByteArray(strings).length);
+        assertEquals(bits.getSerializedSizeBytes(booleans), bits.toByteArray(booleans).length);
+        assertEquals(mixed.getSerializedSizeBytes(numbers, Number.class),
+            mixed.toByteArray(numbers, Number.class).length);
+      }
+    }
+  }
 
   @Test(expectedExceptions = SketchesArgumentException.class)
   public void checkInvalidK() {
