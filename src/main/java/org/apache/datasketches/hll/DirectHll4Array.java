@@ -42,12 +42,20 @@ import org.apache.datasketches.common.SketchesStateException;
  * @author Lee Rhodes
  */
 final class DirectHll4Array extends DirectHllArray {
+  //True if this is read-only and the image has a larger aux count than the aux map. See HllUtil.checkHll4Aux.
+  private final boolean unusedAux;
 
   //Called by HllSketch.writableWrap(), DirectCouponList.promoteListOrSetToHll
   DirectHll4Array(final int lgConfigK, final MemorySegment wseg) {
     super(lgConfigK, TgtHllType.HLL_4, wseg);
-    if (extractAuxCount(seg) > 0) {
-      putAuxHashMap(new DirectAuxHashMap(this, false), false);
+    unusedAux = false;
+    final int auxCount = extractAuxCount(seg);
+    if (auxCount > 0) {
+      if (auxCount == HllUtil.countAuxTokens(seg, lgConfigK)) {
+        putAuxHashMap(new DirectAuxHashMap(this, false), false);
+      } else { //writes the corrected aux map and count to the segment
+        putAuxHashMap(HeapAuxHashMap.heapify(seg, auxStart, lgConfigK, false), false);
+      }
     }
   }
 
@@ -55,15 +63,14 @@ final class DirectHll4Array extends DirectHllArray {
   DirectHll4Array(final int lgConfigK, final MemorySegment seg, final boolean readOnly) {
     super(lgConfigK, TgtHllType.HLL_4, seg, readOnly);
     final int auxCount = extractAuxCount(seg);
+    unusedAux = (auxCount > 0) && (auxCount != HllUtil.countAuxTokens(seg, lgConfigK));
     if (auxCount > 0) {
       final boolean compact = extractCompactFlag(seg);
-      final AuxHashMap auxHashMap;
-      if (compact) {
-        auxHashMap = HeapAuxHashMap.heapify(seg, auxStart, lgConfigK, auxCount, compact);
+      if (compact || unusedAux) {
+        auxHashMap = HeapAuxHashMap.heapify(seg, auxStart, lgConfigK, compact);
       } else {
-        auxHashMap =  new DirectAuxHashMap(this, false); //not compact
+        auxHashMap = new DirectAuxHashMap(this, false); //not compact
       }
-      putAuxHashMap(auxHashMap, compact);
     }
   }
 
@@ -150,6 +157,7 @@ final class DirectHll4Array extends DirectHllArray {
 
   @Override
   byte[] toCompactByteArray() {
+    if (unusedAux) { return Hll4Array.heapify(seg).toCompactByteArray(); }
     final boolean srcSegIsCompact = extractCompactFlag(seg);
     final int totBytes = getCompactSerializationBytes();
     final byte[] byteArr = new byte[totBytes];
@@ -177,6 +185,7 @@ final class DirectHll4Array extends DirectHllArray {
 
   @Override
   byte[] toUpdatableByteArray() {
+    if (unusedAux) { return Hll4Array.heapify(seg).toUpdatableByteArray(); }
     final boolean segIsCompact = extractCompactFlag(seg);
     final int totBytes = getUpdatableSerializationBytes();
     final byte[] byteArr = new byte[totBytes];

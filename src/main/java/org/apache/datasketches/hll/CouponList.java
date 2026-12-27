@@ -25,6 +25,8 @@ import static org.apache.datasketches.hll.HllUtil.LG_INIT_LIST_SIZE;
 import static org.apache.datasketches.hll.HllUtil.LG_INIT_SET_SIZE;
 import static org.apache.datasketches.hll.PreambleUtil.LIST_INT_ARR_START;
 import static org.apache.datasketches.hll.PreambleUtil.LIST_PREINTS;
+import static org.apache.datasketches.hll.PreambleUtil.extractCompactFlag;
+import static org.apache.datasketches.hll.PreambleUtil.extractInt;
 import static org.apache.datasketches.hll.PreambleUtil.extractLgK;
 import static org.apache.datasketches.hll.PreambleUtil.extractListCount;
 import static org.apache.datasketches.hll.PreambleUtil.extractTgtHllType;
@@ -93,7 +95,15 @@ class CouponList extends AbstractCoupons {
 
     final CouponList list = new CouponList(lgConfigK, tgtHllType, CurMode.LIST);
     final int couponCount = extractListCount(seg);
-    MemorySegment.copy(seg, JAVA_INT_UNALIGNED, LIST_INT_ARR_START, list.couponIntArr, 0, couponCount);
+    if (extractCompactFlag(seg)) {
+      MemorySegment.copy(seg, JAVA_INT_UNALIGNED, LIST_INT_ARR_START, list.couponIntArr, 0, couponCount);
+    } else { //an updatable image can have empty slots between its coupons, see HllUtil.checkList(...)
+      int cnt = 0;
+      for (int i = 0; i < list.couponIntArr.length; i++) {
+        final int coupon = extractInt(seg, LIST_INT_ARR_START + (i << 2));
+        if (coupon != EMPTY) { list.couponIntArr[cnt++] = coupon; }
+      }
+    }
     list.couponCount = couponCount;
     return list;
   }

@@ -369,12 +369,112 @@ public class HllCorruptImageTest {
     }
   }
 
+  //Checks that every read path accepts an HLL_4 image with a larger aux count than it needs, and that what is
+  //written from it is the same as from the given sketch.
+  private static void checkUnusedAux(final byte[] bytes, final HllSketch expected) {
+    final byte[] full = java.util.Arrays.copyOf(bytes,
+        HllSketch.getMaxUpdatableSerializationBytes(bytes[LG_K_BYTE], TgtHllType.HLL_4));
+    final java.util.List<HllSketch> sketches = new java.util.ArrayList<>(java.util.List.of(
+        HllSketch.heapify(bytes), HllSketch.wrap(MemorySegment.ofArray(bytes))));
+    if ((bytes[FLAGS_BYTE] & 8) == 0) { sketches.add(HllSketch.writableWrap(MemorySegment.ofArray(full))); }
+    for (final HllSketch sk : sketches) {
+      assertEquals(sk.getEstimate(), expected.getEstimate());
+      assertEquals(sk.getCompositeEstimate(), expected.getCompositeEstimate());
+      assertEquals(sk.toCompactByteArray().length, expected.toCompactByteArray().length);
+      assertEquals(sk.toCompactByteArray().length, sk.getCompactSerializationBytes());
+      assertEquals(sk.toUpdatableByteArray().length, sk.getUpdatableSerializationBytes());
+      final int auxCount = ByteArrayUtil.getIntLE(expected.toCompactByteArray(), AUX_COUNT_INT);
+      for (final boolean compact : new boolean[] {true, false}) {
+        final byte[] out = image(sk, compact);
+        assertEquals(ByteArrayUtil.getIntLE(out, AUX_COUNT_INT), auxCount);
+        final HllSketch again = HllSketch.heapify(out);
+        final PairIterator itr = again.iterator();
+        final PairIterator expItr = expected.iterator();
+        while (expItr.nextAll()) {
+          assertTrue(itr.nextAll());
+          assertEquals(itr.getValue(), expItr.getValue());
+        }
+      }
+      final HllUnion union = new HllUnion(bytes[LG_K_BYTE]);
+      union.update(sk);
+      assertEquals(union.getCompositeEstimate(), expected.getCompositeEstimate());
+    }
+    if (sketches.size() == 3) { //the writable sketch can still be updated, also into the aux map
+      final HllSketch direct = sketches.get(2);
+      final HllSketch heap = expected.copy();
+      for (int i = 0; i < 100_000; i++) {
+        direct.update(-i);
+        heap.update(-i);
+      }
+      assertEquals(direct.getEstimate(), heap.getEstimate());
+      assertEquals(HllSketch.heapify(direct.toUpdatableByteArray()).getEstimate(), heap.getEstimate());
+      assertEquals(HllSketch.heapify(direct.toCompactByteArray()).getEstimate(), heap.getEstimate());
+    }
+  }
+
+  private static void addToAuxCount(final byte[] bytes, final int delta) {
+    ByteArrayUtil.putIntLE(bytes, AUX_COUNT_INT, ByteArrayUtil.getIntLE(bytes, AUX_COUNT_INT) + delta);
+  }
+
   @Test
-  public void checkHll4AuxEntryWithoutToken() {
+  public void checkHll4UnusedAuxEntries() {
+    //as written by a sketch updated in a MemorySegment by an earlier version
+    final HllSketch sk = hll4WithAux();
+    //only the count is too large
+    byte[] bytes = image(sk, false);
+    addToAuxCount(bytes, 3);
+    checkUnusedAux(bytes, sk);
+    bytes = image(sk, true);
+    addToAuxCount(bytes, 3);
+    checkUnusedAux(java.util.Arrays.copyOf(bytes, bytes.length + (3 << 2)), sk);
+    //an entry of a register that does not need it
+    bytes = image(sk, false);
+    int empty = AUX_START;
+    while (ByteArrayUtil.getIntLE(bytes, empty) != 0) { empty += 4; }
+    addToAuxCount(bytes, 1);
+    ByteArrayUtil.putIntLE(bytes, empty, HllUtil.pair(10, 15));
+    checkUnusedAux(bytes, sk);
+    bytes = image(sk, true);
+    addToAuxCount(bytes, 1);
+    final int end = bytes.length;
+    bytes = java.util.Arrays.copyOf(bytes, end + 4);
+    ByteArrayUtil.putIntLE(bytes, end, HllUtil.pair(10, 15));
+    checkUnusedAux(bytes, sk);
+  }
+
+  @Test
+  public void checkHll4UnusedAuxCountWithoutEntries() {
+    //no register needs an entry, and the compact image ends after the registers
+    final HllSketch sk = new HllSketch(12, TgtHllType.HLL_4);
+    for (int i = 0; i < 600; i++) { sk.couponUpdate(HllUtil.pair(i, 1 + (i % 14))); }
     for (final boolean compact : new boolean[] {true, false}) {
-      final byte[] bytes = image(hll4WithAux(), compact);
-      setNibble(bytes, AUX_SLOT_A, 0);
+      final byte[] bytes = image(sk, compact);
+      assertEquals(ByteArrayUtil.getIntLE(bytes, AUX_COUNT_INT), 0);
+      addToAuxCount(bytes, 2);
+      checkUnusedAux(bytes, sk);
+    }
+  }
+
+  @Test
+  public void checkHll4UnusedAuxStillChecksTheOthers() {
+    for (final boolean compact : new boolean[] {true, false}) {
+      //the entry of slot A is replaced by one that is not used
+      byte[] bytes = image(hll4WithAux(), compact);
+      if (compact) { bytes = java.util.Arrays.copyOf(bytes, bytes.length + 4); }
+      addToAuxCount(bytes, 1);
+      final int off = auxEntryOffset(bytes, AUX_SLOT_A);
+      final byte[] valid = bytes.clone();
+      ByteArrayUtil.putIntLE(bytes, off, HllUtil.pair(10, 40));
       checkCorrupt(bytes, "registers refer to the aux map");
+      bytes = valid.clone();
+      ByteArrayUtil.putIntLE(bytes, off, HllUtil.pair(AUX_SLOT_A, 14));
+      checkCorrupt(bytes, "does not match the registers");
+      bytes = valid.clone();
+      ByteArrayUtil.putIntLE(bytes, off, HllUtil.pair(AUX_SLOT_A + (1 << 12), 40));
+      checkCorrupt(bytes, "does not match the registers");
+      bytes = valid.clone();
+      ByteArrayUtil.putIntLE(bytes, off, ByteArrayUtil.getIntLE(bytes, auxEntryOffset(bytes, AUX_SLOT_B)));
+      checkCorrupt(bytes, "duplicate");
     }
   }
 
@@ -455,6 +555,144 @@ public class HllCorruptImageTest {
           }
         }
       }
+    }
+  }
+
+  private static final int HIP_DOUBLE = 8;
+  private static final int KXQ0_DOUBLE = 16;
+  private static final int KXQ1_DOUBLE = 24;
+  private static final int OOO_FLAG_MASK = 16;
+
+  private static double getDouble(final byte[] bytes, final int off) {
+    return Double.longBitsToDouble(ByteArrayUtil.getLongLE(bytes, off));
+  }
+
+  private static void putDouble(final byte[] bytes, final int off, final double value) {
+    ByteArrayUtil.putLongLE(bytes, off, Double.doubleToRawLongBits(value));
+  }
+
+  @Test
+  public void checkKxQMatchesRegisters() {
+    for (final TgtHllType type : TgtHllType.values()) {
+      for (final int n : new int[] {600, 200_000}) {
+        for (final boolean compact : new boolean[] {true, false}) {
+          final byte[] valid = image(sketch(type, n), compact);
+          final double kxq0 = getDouble(valid, KXQ0_DOUBLE);
+          for (final double bad : new double[] {Double.NaN, Double.POSITIVE_INFINITY, 0, -kxq0, kxq0 + 0.001}) {
+            final byte[] bytes = valid.clone();
+            putDouble(bytes, KXQ0_DOUBLE, bad);
+            checkCorrupt(bytes, "does not match the registers");
+          }
+          final byte[] bytes = valid.clone();
+          putDouble(bytes, KXQ1_DOUBLE, Double.NaN);
+          checkCorrupt(bytes, "does not match the registers");
+        }
+      }
+    }
+  }
+
+  @Test
+  public void checkKxQPartsAreCorrected() {
+    //as in a union result of an earlier version: the sum is right, but a register of 32 or more moved 1 from KxQ1
+    //to KxQ0
+    for (final TgtHllType type : TgtHllType.values()) {
+      final HllSketch sk = sketch(type, 20_000);
+      sk.couponUpdate(HllUtil.pair(AUX_SLOT_A, 40));
+      final byte[] valid = image(sk, false);
+      final byte[] bytes = java.util.Arrays.copyOf(valid,
+          HllSketch.getMaxUpdatableSerializationBytes(12, type));
+      final double kxq0 = getDouble(valid, KXQ0_DOUBLE);
+      final double kxq1 = getDouble(valid, KXQ1_DOUBLE);
+      putDouble(bytes, KXQ0_DOUBLE, kxq0 + 1);
+      putDouble(bytes, KXQ1_DOUBLE, kxq1 - 1);
+      final byte[] fromWrap = HllSketch.wrap(MemorySegment.ofArray(bytes)).toCompactByteArray();
+      assertEquals(HllSketch.heapify(fromWrap).getEstimate(), sk.getEstimate());
+      final byte[] fromHeapify = HllSketch.heapify(bytes).toUpdatableByteArray();
+      HllSketch.writableWrap(MemorySegment.ofArray(bytes)); //corrects the parts in the segment
+      for (final byte[] out : new byte[][] {fromHeapify, bytes}) {
+        assertEquals(getDouble(out, KXQ0_DOUBLE), kxq0);
+        assertEquals(getDouble(out, KXQ1_DOUBLE), kxq1);
+      }
+    }
+  }
+
+  @Test
+  public void checkHipRange() {
+    for (final TgtHllType type : TgtHllType.values()) {
+      for (final int n : new int[] {600, 200_000}) {
+        for (final boolean compact : new boolean[] {true, false}) {
+          final HllSketch sk = sketch(type, n);
+          final byte[] bytes = image(sk, compact);
+          for (final double bad : new double[] {Double.NaN, Double.POSITIVE_INFINITY, 0, -5, 100, 1e300}) {
+            putDouble(bytes, HIP_DOUBLE, bad);
+            checkCorrupt(bytes, "HIP estimate");
+          }
+          //out of order: HIP is not used, and earlier versions can leave any value there
+          bytes[FLAGS_BYTE] |= OOO_FLAG_MASK;
+          putDouble(bytes, HIP_DOUBLE, Double.NaN);
+          assertEquals(HllSketch.heapify(bytes).getEstimate(), sk.getCompositeEstimate());
+          assertEquals(HllSketch.wrap(MemorySegment.ofArray(bytes)).getEstimate(), sk.getCompositeEstimate());
+        }
+      }
+    }
+  }
+
+  @Test
+  public void checkHipOfDownsampledUnion() {
+    //The union keeps the HIP estimate of a source with a larger K. All registers of the source are updated, except
+    //those that become register 0 of the result, so the HIP estimate is large and the KxQ of the result is above 1.
+    final HllSketch src = new HllSketch(17, TgtHllType.HLL_8);
+    for (int slot = 0; slot < (1 << 17); slot++) {
+      if ((slot & 15) != 0) { src.couponUpdate(HllUtil.pair(slot, 1)); }
+    }
+    final HllUnion union = new HllUnion(4);
+    union.update(src);
+    for (final TgtHllType type : TgtHllType.values()) {
+      final HllSketch result = union.getResult(type);
+      assertEquals(result.getLgConfigK(), 4);
+      assertEquals(result.getEstimate(), src.getEstimate());
+      for (final boolean compact : new boolean[] {true, false}) {
+        final byte[] bytes = image(result, compact);
+        assertEquals(HllSketch.heapify(bytes).getEstimate(), src.getEstimate());
+        assertEquals(HllSketch.wrap(MemorySegment.ofArray(bytes)).getEstimate(), src.getEstimate());
+      }
+    }
+  }
+
+  @Test
+  public void checkKxQTolerance() {
+    for (final TgtHllType type : TgtHllType.values()) {
+      final HllSketch sk = sketch(type, 20_000);
+      //without a register of 32 or more the sum is exact
+      byte[] bytes = image(sk, true);
+      putDouble(bytes, KXQ0_DOUBLE, getDouble(bytes, KXQ0_DOUBLE) + Math.pow(2, -31));
+      checkCorrupt(bytes, "does not match the registers");
+      //each register of 32 or more allows a difference of 2^-30
+      sk.couponUpdate(HllUtil.pair(AUX_SLOT_A, 40));
+      final byte[] valid = image(sk, true);
+      bytes = valid.clone();
+      putDouble(bytes, KXQ0_DOUBLE, getDouble(valid, KXQ0_DOUBLE) + Math.pow(2, -31));
+      assertEquals(HllSketch.heapify(bytes).getEstimate(), sk.getEstimate());
+      putDouble(bytes, KXQ0_DOUBLE, getDouble(valid, KXQ0_DOUBLE) + Math.pow(2, -29));
+      checkCorrupt(bytes, "does not match the registers");
+    }
+  }
+
+  @Test
+  public void checkHll4RegisterValueRange() {
+    //with curMin 60 a stored value of 3 is 63, the largest possible value, and 4 is above it
+    for (final boolean compact : new boolean[] {true, false}) {
+      final byte[] bytes = image(sketch(TgtHllType.HLL_4, 600), compact);
+      for (int slot = 0; slot < (1 << 12); slot++) { setNibble(bytes, slot, slot & 3); }
+      bytes[CUR_MIN_BYTE] = 60;
+      ByteArrayUtil.putIntLE(bytes, NUM_AT_CUR_MIN_INT, 1 << 10);
+      ByteArrayUtil.putIntLE(bytes, AUX_COUNT_INT, 0);
+      bytes[FLAGS_BYTE] |= OOO_FLAG_MASK;
+      putDouble(bytes, KXQ0_DOUBLE, 0);
+      putDouble(bytes, KXQ1_DOUBLE, (1 << 10) * 1.875 * Math.pow(2, -60));
+      assertTrue(HllSketch.heapify(bytes).getEstimate() > 0);
+      setNibble(bytes, 3, 4);
+      checkCorrupt(bytes, "register value 64");
     }
   }
 

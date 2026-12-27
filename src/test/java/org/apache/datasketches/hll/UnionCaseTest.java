@@ -400,6 +400,37 @@ public class UnionCaseTest {
     HllUnion.writableWrap(wseg);
   }
 
+  @Test
+  public void rebuildKxQWithLargeValues() {
+    //KxQ0 has the sum of 2^-v of the registers with v < 32, and KxQ1 has the sum of the others
+    final int lgK = 4;
+    final HllSketch sk1 = sketchOf(lgK, 1, 2, 3, 31, 32, 33, 40, 63, 0, 0, 5, 5, 5, 5, 5, 5);
+    final HllSketch sk2 = sketchOf(lgK, 2, 1, 32, 5, 31, 35, 41, 1, 0, 6, 5, 5, 5, 5, 5, 5);
+    final HllSketch expected = sketchOf(lgK, 2, 2, 32, 31, 32, 35, 41, 63, 0, 6, 5, 5, 5, 5, 5, 5);
+    final MemorySegment wseg =
+        MemorySegment.ofArray(new byte[HllSketch.getMaxUpdatableSerializationBytes(lgK, HLL_8)]);
+    for (final HllUnion union : new HllUnion[] {new HllUnion(lgK), new HllUnion(lgK, wseg)}) {
+      union.update(sk1);
+      union.update(sk2);
+      final HllSketch result = union.getResult(HLL_8);
+      final AbstractHllArray resultArr = (AbstractHllArray) result.hllSketchImpl;
+      final AbstractHllArray expectedArr = (AbstractHllArray) expected.hllSketchImpl;
+      assertEquals(resultArr.getKxQ0(), expectedArr.getKxQ0());
+      assertEquals(resultArr.getKxQ1(), expectedArr.getKxQ1());
+      assertEquals(result.getEstimate(), expected.getEstimate());
+    }
+  }
+
+  //Returns an HLL_8 sketch with the given register values, marked as out of order like the result of a union
+  private static HllSketch sketchOf(final int lgK, final int... values) {
+    final HllArray hllArr = HllArray.newHeapHll(lgK, HLL_8);
+    for (int i = 0; i < values.length; i++) {
+      if (values[i] > 0) { hllArr.couponUpdate(HllUtil.pair(i, values[i])); }
+    }
+    hllArr.putOutOfOrder(true);
+    return new HllSketch(hllArr);
+  }
+
   @Test(expectedExceptions = SketchesStateException.class)
   public void checkHllMergeToException() {
     final HllSketch src = buildHeapSketch(4, HLL_8, 16);
