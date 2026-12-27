@@ -154,8 +154,13 @@ final class ToByteArrayImpl {
 
         final int[] tgtCouponIntArr = new int[srcCouponArrInts];
         final PairIterator itr = impl.iterator();
+        int cnt = 0;
         while (itr.nextValid()) {
           final int pair = itr.getPair();
+          if (list) { //a list has its coupons at the front, in order
+            tgtCouponIntArr[cnt++] = pair;
+            continue;
+          }
           final int idx = find(tgtCouponIntArr, srcLgCouponArrInts, pair);
           if (idx < 0) { //found EMPTY
             tgtCouponIntArr[~idx] = pair; //insert

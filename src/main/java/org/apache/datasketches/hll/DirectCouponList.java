@@ -125,8 +125,10 @@ class DirectCouponList extends AbstractCoupons {
     for (int i = 0; i < len; i++) { //search for empty slot and duplicates
       final int couponAtIdx = extractInt(seg, LIST_INT_ARR_START + (i << 2));
       if (couponAtIdx == EMPTY) {
-        insertInt(wseg, LIST_INT_ARR_START + (i << 2), coupon);
         int couponCount = extractListCount(seg);
+        //Normally i == couponCount. An image written by Java before 9.2.0 can have empty slots between its coupons.
+        if ((i < couponCount) && isInList(coupon, i + 1, len)) { return this; } //duplicate
+        insertInt(wseg, LIST_INT_ARR_START + (i << 2), coupon);
         insertListCount(wseg, ++couponCount);
         insertEmptyFlag(wseg, false); //only first time
         if (couponCount >= len) { //array full
@@ -142,6 +144,14 @@ class DirectCouponList extends AbstractCoupons {
       //cell not empty & not a duplicate, continue
     } //end for
     throw new SketchesStateException("Invalid State: no empties & no duplicates");
+  }
+
+  //Returns true if the given coupon is in one of the slots from start (inclusive) to end (exclusive).
+  private boolean isInList(final int coupon, final int start, final int end) {
+    for (int i = start; i < end; i++) {
+      if (extractInt(seg, LIST_INT_ARR_START + (i << 2)) == coupon) { return true; }
+    }
+    return false;
   }
 
   @Override

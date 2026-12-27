@@ -212,19 +212,31 @@ final class HllUtil {
 
   /**
    * Checks the coupons of a list image: each has a value and appears once.
+   * A compact image has only the coupons. An updatable image has all the slots of the list, and the count must equal
+   * the number of non-empty slots. Normally the coupons are at the front, but Java before 9.2.0 could write an
+   * updatable image with empty slots between them.
    * @param seg the image
    * @param count the coupon count of the image, already checked to be at most 2^LG_INIT_LIST_SIZE
    */
   private static void checkList(final MemorySegment seg, final int count) {
-    checkBounds(0, LIST_INT_ARR_START + ((long) count << 2), seg.byteSize());
-    for (int i = 0; i < count; i++) {
+    final boolean compact = extractCompactFlag(seg);
+    final int slots = compact ? count : 1 << LG_INIT_LIST_SIZE;
+    checkBounds(0, LIST_INT_ARR_START + ((long) slots << 2), seg.byteSize());
+    int nonEmpty = 0;
+    for (int i = 0; i < slots; i++) {
       final int coupon = extractInt(seg, LIST_INT_ARR_START + (i << 2));
+      if (!compact && (coupon == EMPTY)) { continue; }
+      nonEmpty++;
       checkCoupon(coupon);
       for (int j = 0; j < i; j++) {
         if (extractInt(seg, LIST_INT_ARR_START + (j << 2)) == coupon) {
           throw new SketchesArgumentException("Possible Corruption: duplicate coupon " + coupon);
         }
       }
+    }
+    if (nonEmpty != count) {
+      throw new SketchesArgumentException("Possible Corruption: list count " + count + ", non-empty slots "
+          + nonEmpty);
     }
   }
 
