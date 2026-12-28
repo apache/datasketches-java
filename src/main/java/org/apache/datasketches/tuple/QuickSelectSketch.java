@@ -428,8 +428,7 @@ class QuickSelectSketch<S extends Summary> extends TupleSketch<S> {
    */
   public void trim() {
     if (retEntries_ > nomEntries_) {
-      updateTheta();
-      resize(hashTable_.length);
+      resize(hashTable_.length, getNewThetaLong());
     }
   }
 
@@ -437,12 +436,12 @@ class QuickSelectSketch<S extends Summary> extends TupleSketch<S> {
    * Resets this sketch an empty state.
    */
   public void reset() {
+    final int startingCapacity = Util.getStartingCapacity(nomEntries_, lgResizeFactor_);
+    hashTable_ = new long[startingCapacity]; // first, in case the allocation fails
+    lgCurrentCapacity_ = Integer.numberOfTrailingZeros(startingCapacity);
     empty_ = true;
     retEntries_ = 0;
     thetaLong_ = (long) (Long.MAX_VALUE * (double) samplingProbability_);
-    final int startingCapacity = Util.getStartingCapacity(nomEntries_, lgResizeFactor_);
-    lgCurrentCapacity_ = Integer.numberOfTrailingZeros(startingCapacity);
-    hashTable_ = new long[startingCapacity];
     summaryTable_ = null; // wait for the first summary to call Array.newInstance()
     rebuildThreshold_ = setRebuildThreshold(hashTable_, nomEntries_);
   }
@@ -605,16 +604,15 @@ class QuickSelectSketch<S extends Summary> extends TupleSketch<S> {
       return false;
     }
     if (hashTable_.length > nomEntries_) {
-      updateTheta();
-      rebuild();
+      resize(hashTable_.length, getNewThetaLong());
     } else {
-      resize(hashTable_.length * (1 << lgResizeFactor_));
+      resize(hashTable_.length * (1 << lgResizeFactor_), thetaLong_);
     }
     return true;
   }
 
   void rebuild() {
-    resize(hashTable_.length);
+    resize(hashTable_.length, thetaLong_);
   }
 
   void insert(final long hash, final S summary) {
@@ -624,7 +622,7 @@ class QuickSelectSketch<S extends Summary> extends TupleSketch<S> {
     empty_ = false;
   }
 
-  private void updateTheta() {
+  private long getNewThetaLong() {
     final long[] hashArr = new long[retEntries_];
     int i = 0;
     //Because of the association of the hashTable with the summaryTable we cannot destroy the
@@ -636,14 +634,18 @@ class QuickSelectSketch<S extends Summary> extends TupleSketch<S> {
         hashArr[i++] = hashTable_[j];
       }
     }
-    thetaLong_ = QuickSelect.select(hashArr, 0, retEntries_ - 1, nomEntries_);
+    return QuickSelect.select(hashArr, 0, retEntries_ - 1, nomEntries_);
   }
 
-  private void resize(final int newSize) {
+  private void resize(final int newSize, final long newThetaLong) {
     final long[] oldHashTable = hashTable_;
     final S[] oldSummaryTable = summaryTable_;
-    hashTable_ = new long[newSize];
-    summaryTable_ = Util.newSummaryArray(summaryTable_, newSize);
+    // allocate everything first, so that the sketch stays valid if this fails
+    final long[] newHashTable = new long[newSize];
+    final S[] newSummaryTable = Util.newSummaryArray(summaryTable_, newSize);
+    hashTable_ = newHashTable;
+    summaryTable_ = newSummaryTable;
+    thetaLong_ = newThetaLong;
     lgCurrentCapacity_ = Integer.numberOfTrailingZeros(newSize);
     retEntries_ = 0;
     for (int i = 0; i < oldHashTable.length; i++) {

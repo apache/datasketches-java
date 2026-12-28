@@ -120,8 +120,7 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
   @Override
   public void trim() {
     if (getRetainedEntries() > getNominalEntries()) {
-      setThetaLong(getNewThetaLong());
-      rebuild();
+      rebuildWithNewTheta();
     }
   }
 
@@ -169,8 +168,7 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
   void rebuildIfNeeded() {
     if (getRetainedEntries() <= rebuildThreshold_) { return; }
     if (getCurrentCapacity() > getNominalEntries()) {
-      setThetaLong(getNewThetaLong());
-      rebuild();
+      rebuildWithNewTheta();
     } else {
       rebuild(getCurrentCapacity() * getResizeFactor().getValue());
     }
@@ -178,6 +176,17 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
 
   void rebuild() {
     rebuild(getCurrentCapacity());
+  }
+
+  private void rebuildWithNewTheta() {
+    final long oldThetaLong = thetaLong_;
+    setThetaLong(getNewThetaLong());
+    try {
+      rebuild();
+    } catch (final OutOfMemoryError e) { // the entries are unchanged, so they need the old theta
+      setThetaLong(oldThetaLong);
+      throw e;
+    }
   }
 
   void insert(final long key, final double[] values) {

@@ -337,8 +337,9 @@ public final class ReservoirItemsSketch<T> {
     final int initialLgSize =
             SamplingUtil.startingSubMultiple(ceilingLgK, rf_.lg(), MIN_LG_ARR_ITEMS);
 
-    currItemsAlloc_ = SamplingUtil.getAdjustedSize(reservoirSize_, 1 << initialLgSize);
-    data_ = new ArrayList<>(currItemsAlloc_);
+    final int itemsAlloc = SamplingUtil.getAdjustedSize(reservoirSize_, 1 << initialLgSize);
+    data_ = new ArrayList<>(itemsAlloc);
+    currItemsAlloc_ = itemsAlloc; // after the allocation, in case it fails
     itemsSeen_ = 0;
   }
 
@@ -640,7 +641,8 @@ public final class ReservoirItemsSketch<T> {
    * sampling.
    */
   private void growReservoir() {
-    currItemsAlloc_ = SamplingUtil.getAdjustedSize(reservoirSize_, currItemsAlloc_ << rf_.lg());
-    data_.ensureCapacity(currItemsAlloc_);
+    final int itemsAlloc = SamplingUtil.getAdjustedSize(reservoirSize_, currItemsAlloc_ << rf_.lg());
+    data_.ensureCapacity(itemsAlloc);
+    currItemsAlloc_ = itemsAlloc; // last, in case the allocation fails
   }
 }

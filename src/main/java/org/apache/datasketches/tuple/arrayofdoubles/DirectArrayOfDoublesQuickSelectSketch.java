@@ -352,6 +352,7 @@ class DirectArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesQuickSelectSke
     final int currCapacity = getCurrentCapacity();
     final long[] keys = new long[currCapacity];
     final double[] values = new double[currCapacity * numValues];
+    final double[] entry = new double[numValues];
     MemorySegment.copy(seg_, JAVA_LONG_UNALIGNED, keysOffset_, keys, 0, currCapacity);
     MemorySegment.copy(seg_, JAVA_DOUBLE_UNALIGNED, valuesOffset_, values, 0, currCapacity * numValues);
 
@@ -362,7 +363,8 @@ class DirectArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesQuickSelectSke
     lgCurrentCapacity_ = Integer.numberOfTrailingZeros(newCapacity);
     for (int i = 0; i < keys.length; i++) {
       if ((keys[i] != 0) && (keys[i] < thetaLong_)) {
-        insert(keys[i], Arrays.copyOfRange(values, i * numValues, (i + 1) * numValues));
+        System.arraycopy(values, i * numValues, entry, 0, numValues);
+        insert(keys[i], entry);
       }
     }
     setRebuildThreshold();

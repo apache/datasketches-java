@@ -153,7 +153,13 @@ final class HeapAuxHashMap implements AuxHashMap {
       //Found empty entry
       auxIntArr[~index] = pair;
       auxCount++;
-      checkGrow();
+      try {
+        checkGrow();
+      } catch (final OutOfMemoryError e) { //undo the update
+        auxIntArr[~index] = EMPTY;
+        auxCount--;
+        throw e;
+      }
   }
 
   //In C: two-registers.c Line 205
@@ -213,7 +219,8 @@ final class HeapAuxHashMap implements AuxHashMap {
   private void growAuxSpace() {
     final int[] oldArray = auxIntArr;
     final int configKmask = (1 << lgConfigK) - 1;
-    auxIntArr = new int[1 << ++lgAuxArrInts];
+    auxIntArr = new int[1 << (lgAuxArrInts + 1)];
+    lgAuxArrInts++; //after the allocation, in case it fails
     for (int i = 0; i < oldArray.length; i++) {
       final int fetched = oldArray[i];
       if (fetched != EMPTY) {

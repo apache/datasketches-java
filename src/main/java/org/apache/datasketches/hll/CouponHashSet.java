@@ -119,8 +119,14 @@ final class CouponHashSet extends CouponList {
     }
     couponIntArr[~index] = coupon; //found empty
     couponCount++;
-    if (checkGrowOrPromote()) {
-      return promoteHeapListOrSetToHll(this);
+    try {
+      if (checkGrowOrPromote()) {
+        return promoteHeapListOrSetToHll(this);
+      }
+    } catch (final OutOfMemoryError e) { //undo the update, otherwise the table would be too full
+      couponIntArr[~index] = EMPTY;
+      couponCount--;
+      throw e;
     }
     return this;
   }
@@ -140,7 +146,8 @@ final class CouponHashSet extends CouponList {
       if (lgCouponArrInts == (lgConfigK - 3)) { //at max size
         return true; // promote to HLL
       }
-      couponIntArr = growHashSet(couponIntArr, ++lgCouponArrInts);
+      couponIntArr = growHashSet(couponIntArr, lgCouponArrInts + 1);
+      lgCouponArrInts++; //after the allocation, in case it fails
     }
     return false;
   }
