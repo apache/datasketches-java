@@ -61,7 +61,7 @@ public final class BloomFilterBuilder {
    * @return The suggested number of hash functions to use with the filter.
    */
   public static short suggestNumHashes(final double targetFalsePositiveProb) {
-    if ((targetFalsePositiveProb <= 0.0) || (targetFalsePositiveProb > 1.0)) {
+    if (!((targetFalsePositiveProb > 0.0) && (targetFalsePositiveProb <= 1.0))) { //also true for NaN
       throw new SketchesArgumentException("targetFalsePositiveProb must be a valid probability and strictly greater than 0");
     }
     // ceil to ensure we never average worse than the target
@@ -229,7 +229,7 @@ public final class BloomFilterBuilder {
     if (maxDistinctItems <= 0) {
       throw new SketchesArgumentException("maxDistinctItems must be strictly positive");
     }
-    if ((targetFalsePositiveProb <= 0.0) || (targetFalsePositiveProb > 1.0)) {
+    if (!((targetFalsePositiveProb > 0.0) && (targetFalsePositiveProb <= 1.0))) { //also true for NaN
       throw new SketchesArgumentException("targetFalsePositiveProb must be a valid probability and strictly greater than 0");
     }
   }

@@ -78,13 +78,13 @@ public class ArrayOfDoublesUpdatableSketchBuilder {
   /**
    * This is to set sampling probability.
    * Default probability is 1.
-   * @param samplingProbability sampling probability from 0 to 1
+   * @param samplingProbability sampling probability, greater than 0 and at most 1
    * @return this builder
    */
   public ArrayOfDoublesUpdatableSketchBuilder
         setSamplingProbability(final float samplingProbability) {
-    if ((samplingProbability < 0) || (samplingProbability > 1f)) {
-      throw new SketchesArgumentException("sampling probability must be between 0 and 1");
+    if (!((samplingProbability > 0) && (samplingProbability <= 1f))) { //also true for NaN
+      throw new SketchesArgumentException("sampling probability must be > 0 and <= 1.0: " + samplingProbability);
     }
     samplingProbability_ = samplingProbability;
     return this;

@@ -214,7 +214,7 @@ public final class UpdatableThetaSketchBuilder {
    * @return this UpdatableThetaSketchBuilder
    */
   public UpdatableThetaSketchBuilder setP(final float p) {
-    if (p <= 0.0 || p > 1.0) {
+    if (!((p > 0.0) && (p <= 1.0))) { //also true for NaN
       throw new SketchesArgumentException("p must be > 0 and <= 1.0: " + p);
     }
     bP = p;
