@@ -19,7 +19,6 @@
 
 package org.apache.datasketches.hll;
 
-import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_DOUBLE_UNALIGNED;
 import static java.lang.foreign.ValueLayout.JAVA_INT_UNALIGNED;
 import static org.apache.datasketches.common.Util.clear;
@@ -60,7 +59,6 @@ import org.apache.datasketches.common.SketchesArgumentException;
 abstract class DirectHllArray extends AbstractHllArray {
   MemorySegment wseg; //used for writable direct
   MemorySegment seg;  //used for compact, read-only direct
-  Object segObj;      //used temporarily for byte-array
   final boolean compact;
 
   private static int checkSegCompactFlag(final MemorySegment wseg, final int lgConfigK) {
@@ -73,7 +71,6 @@ abstract class DirectHllArray extends AbstractHllArray {
     super(checkSegCompactFlag(wseg, lgConfigK), tgtHllType, CurMode.HLL);
     this.wseg = wseg;
     seg = wseg;
-    segObj = wseg.toArray(JAVA_BYTE);
     compact = extractCompactFlag(seg);
     insertEmptyFlag(wseg, false);
   }
@@ -83,7 +80,6 @@ abstract class DirectHllArray extends AbstractHllArray {
     super(lgConfigK, tgtHllType, CurMode.HLL);
     wseg = null;
     this.seg = readOnly ? seg.asReadOnly() : seg;
-    segObj = seg.toArray(JAVA_BYTE);
     compact = extractCompactFlag(seg);
   }
 
@@ -91,7 +87,6 @@ abstract class DirectHllArray extends AbstractHllArray {
   final void updateMemorySegment(final MemorySegment newWseg) {
     wseg = newWseg;
     seg = newWseg;
-    segObj = wseg.toArray(JAVA_BYTE);
   }
 
   @Override
