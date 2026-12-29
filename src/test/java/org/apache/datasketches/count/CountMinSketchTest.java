@@ -134,8 +134,8 @@ public class CountMinSketchTest {
     c.update(x, (long) w1);
     assertEquals(c.getEstimate(x), insertedWeights);
     assertEquals(c.getTotalWeight(), insertedWeights);
-    assertTrue(c.getEstimate(x) <= c.getUpperBound(x));
-    assertTrue(c.getEstimate(x) >= c.getLowerBound(x));
+    assertEquals(c.getUpperBound(x), c.getEstimate(x));
+    assertTrue(c.getLowerBound(x) <= c.getEstimate(x));
   }
 
   @Test
@@ -171,13 +171,46 @@ public class CountMinSketchTest {
       c.update(value, freq);
     }
 
-    for (final long i : data) {
-      final long est = c.getEstimate(i);
-      final long upp = c.getUpperBound(i);
-      final long low = c.getLowerBound(i);
-      assertTrue(est <= upp);
-      assertTrue(est >= low);
+    for (int i = 0; i < numItems; i++) {
+      final long est = c.getEstimate(data[i]);
+      final long upp = c.getUpperBound(data[i]);
+      final long low = c.getLowerBound(data[i]);
+      assertEquals(upp, est);
+      assertTrue(est >= frequencies[i]);
+      assertTrue(low <= est);
     }
+  }
+
+  @Test
+  public void boundsUnderCollisionsTest() {
+    final int NUM_KEYS = 10_000;
+    final CountMinSketch c = new CountMinSketch(5, 128);
+    for (int i = 0; i < NUM_KEYS; i++) {
+      c.update(i, (i % 1_000 == 0) ? 1_000 : 1);
+    }
+
+    int misses = 0;
+    for (int i = 0; i < NUM_KEYS; i++) {
+      final long freq = (i % 1_000 == 0) ? 1_000 : 1;
+      final long estimate = c.getEstimate(i);
+      final long lower = c.getLowerBound(i);
+      assertTrue(estimate >= freq);
+      assertTrue(lower >= 0);
+      assertEquals(c.getUpperBound(i), estimate);
+      if (freq == 1_000) {
+        assertTrue(lower >= 500);
+      }
+      if (lower > freq) {
+        misses++;
+      }
+    }
+    assertTrue(misses <= NUM_KEYS * Math.exp(-5.0));
+
+    final CountMinSketch negative = new CountMinSketch(5, 128);
+    negative.update(1L, -10);
+    assertEquals(negative.getEstimate(1L), -10);
+    assertEquals(negative.getLowerBound(1L), -10);
+    assertEquals(negative.getUpperBound(1L), -10);
   }
 
   @Test
@@ -228,8 +261,10 @@ public class CountMinSketchTest {
     assertEquals(c.getTotalWeight(), 2 * s.getTotalWeight());
 
     for (final long d : data) {
-      assertTrue(c.getEstimate(d) <= c.getUpperBound(d));
-      assertTrue(s.getEstimate(d) <= 2);
+      assertEquals(c.getEstimate(d), 2 * s.getEstimate(d));
+      assertEquals(c.getUpperBound(d), c.getEstimate(d));
+      assertTrue(c.getEstimate(d) >= 2);
+      assertTrue(c.getLowerBound(d) <= c.getEstimate(d));
     }
   }
 
@@ -456,6 +491,18 @@ public class CountMinSketchTest {
     assertEquals(cms.getEstimate((String) null), 0);
     assertEquals(cms.getEstimate(""), 0);
     assertEquals(cms.getUpperBound((byte[]) null), 0);
+
+    cms.update("x", 100);
+    for (final byte[] item : new byte[][] {null, new byte[0]}) {
+      assertEquals(cms.getEstimate(item), 0);
+      assertEquals(cms.getLowerBound(item), 0);
+      assertEquals(cms.getUpperBound(item), 0);
+    }
+    for (final String item : new String[] {null, "", "absent"}) {
+      assertEquals(cms.getEstimate(item), 0);
+      assertEquals(cms.getLowerBound(item), 0);
+      assertEquals(cms.getUpperBound(item), 0);
+    }
   }
 
   @Test
