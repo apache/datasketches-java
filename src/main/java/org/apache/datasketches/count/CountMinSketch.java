@@ -432,71 +432,86 @@ public class CountMinSketch {
   }
 
   /**
-   * Returns the upper bound of the estimated frequency for the given item.
+   * Returns an upper bound of the frequency of the given item, which is the estimate itself.
+   * When every item has a nonnegative net frequency, collisions can only raise bucket counters,
+   * so the estimate is a deterministic upper bound on the true frequency.
+   * Streams with negative net item frequencies have no guaranteed upper bound.
    * @param item The item to estimate.
-   * @return Upper bound of estimated frequency.
+   * @return The estimated frequency.
    */
   public long getUpperBound(final long item) {
-    return getEstimate(item) + (long) (getRelativeError() * getTotalWeight());
+    return getEstimate(item);
   }
 
   /**
-   * Returns the upper bound of the estimated frequency for the given item.
+   * Returns an upper bound of the frequency of the given item, which is the estimate itself.
+   * When every item has a nonnegative net frequency, collisions can only raise bucket counters,
+   * so the estimate is a deterministic upper bound on the true frequency.
+   * Streams with negative net item frequencies have no guaranteed upper bound.
    * @param item The item to estimate.
-   * @return Upper bound of estimated frequency.
+   * @return The estimated frequency.
    */
   public long getUpperBound(final String item) {
-    if ((item == null) || item.isEmpty()) {
-      return 0;
-    }
-
-    final byte[] strByte = item.getBytes(StandardCharsets.UTF_8);
-    return getUpperBound(strByte);
+    return getEstimate(item);
   }
 
   /**
-   * Returns the upper bound of the estimated frequency for the given item.
+   * Returns an upper bound of the frequency of the given item, which is the estimate itself.
+   * When every item has a nonnegative net frequency, collisions can only raise bucket counters,
+   * so the estimate is a deterministic upper bound on the true frequency.
+   * Streams with negative net item frequencies have no guaranteed upper bound.
    * @param item The item to estimate.
-   * @return Upper bound of estimated frequency.
+   * @return The estimated frequency.
    */
   public long getUpperBound(final byte[] item) {
-    if ((item == null) || (item.length == 0)) {
-      return 0;
-    }
-
-    return getEstimate(item) + (long)(getRelativeError() * getTotalWeight());
+    return getEstimate(item);
   }
 
   /**
-   * Returns the lower bound of the estimated frequency for the given item.
+   * Returns the estimate minus {@code (long) (getRelativeError() * getTotalWeight())},
+   * clamped at zero. Nonpositive estimates are returned unchanged.
+   * When every item has a nonnegative net frequency, this lower bound holds for a given item
+   * with probability at least 1 - e<sup>-numHashes</sup>.
+   * Streams with negative net item frequencies have no guaranteed confidence bound.
    * @param item The item to estimate.
-   * @return Lower bound of estimated frequency.
+   * @return The lower bound or the unchanged nonpositive estimate.
    */
   public long getLowerBound(final long item) {
-    return getEstimate(item);
+    return lowerBoundFromEstimate(getEstimate(item));
   }
 
   /**
-   * Returns the lower bound of the estimated frequency for the given item.
+   * Returns the estimate minus {@code (long) (getRelativeError() * getTotalWeight())},
+   * clamped at zero. Nonpositive estimates are returned unchanged.
+   * When every item has a nonnegative net frequency, this lower bound holds for a given item
+   * with probability at least 1 - e<sup>-numHashes</sup>.
+   * Streams with negative net item frequencies have no guaranteed confidence bound.
    * @param item The item to estimate.
-   * @return Lower bound of estimated frequency.
+   * @return The lower bound or the unchanged nonpositive estimate.
    */
   public long getLowerBound(final String item) {
-    if ((item == null) || item.isEmpty()) {
-      return 0;
-    }
-
-    final byte[] strByte = item.getBytes(StandardCharsets.UTF_8);
-    return getLowerBound(strByte);
+    return lowerBoundFromEstimate(getEstimate(item));
   }
 
   /**
-   * Returns the lower bound of the estimated frequency for the given item.
+   * Returns the estimate minus {@code (long) (getRelativeError() * getTotalWeight())},
+   * clamped at zero. Nonpositive estimates are returned unchanged.
+   * When every item has a nonnegative net frequency, this lower bound holds for a given item
+   * with probability at least 1 - e<sup>-numHashes</sup>.
+   * Streams with negative net item frequencies have no guaranteed confidence bound.
    * @param item The item to estimate.
-   * @return Lower bound of estimated frequency.
+   * @return The lower bound or the unchanged nonpositive estimate.
    */
   public long getLowerBound(final byte[] item) {
-    return getEstimate(item);
+    return lowerBoundFromEstimate(getEstimate(item));
+  }
+
+  private long lowerBoundFromEstimate(final long estimate) {
+    if ((estimate <= 0) || (totalWeight_ <= 0)) {
+      return estimate;
+    }
+    final long error = (long) (getRelativeError() * totalWeight_);
+    return estimate > error ? estimate - error : 0;
   }
 
   /**
