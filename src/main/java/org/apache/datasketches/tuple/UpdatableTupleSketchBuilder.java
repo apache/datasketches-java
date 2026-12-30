@@ -79,6 +79,8 @@ public class UpdatableTupleSketchBuilder<U, S extends UpdatableSummary<U>> {
   /**
    * This is to set sampling probability.
    * Default probability is 1.
+   * If it is smaller than the smallest theta that the sketch can represent, about 1.08E-19,
+   * the sketch starts at that smallest theta.
    * @param samplingProbability sampling probability, greater than 0 and at most 1
    * @return this UpdatableTupleSketchBuilder
    */

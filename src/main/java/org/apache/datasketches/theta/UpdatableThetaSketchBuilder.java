@@ -209,7 +209,9 @@ public final class UpdatableThetaSketchBuilder {
   }
 
   /**
-   * Sets the local upfront uniform pre-sampling probability, <i>p</i>
+   * Sets the local upfront uniform pre-sampling probability, <i>p</i>.
+   * If <i>p</i> is smaller than the smallest theta that the sketch can represent, about 1.08E-19,
+   * the sketch starts at that smallest theta.
    * @param p <a href="{@docRoot}/resources/dictionary.html#p">See Sampling Probability, <i>p</i></a>
    * @return this UpdatableThetaSketchBuilder
    */

@@ -21,11 +21,13 @@ package org.apache.datasketches.tuple.arrayofdoubles;
 
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_INT_UNALIGNED;
+import static java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED;
 import static org.apache.datasketches.common.Util.checkBounds;
 
 import java.lang.foreign.MemorySegment;
 
 import org.apache.datasketches.common.SketchesArgumentException;
+import org.apache.datasketches.thetacommon.ThetaUtil;
 
 /**
  * Top level compact tuple sketch of type ArrayOfDoubles. Compact sketches are never created
@@ -58,7 +60,7 @@ public abstract class ArrayOfDoublesCompactSketch extends ArrayOfDoublesSketch {
    * Checks that the given image is large enough for the number of entries and values it declares,
    * before anything is allocated or read from it.
    * @param seg the serialized compact sketch
-   * @throws SketchesArgumentException if the image is too small or its counts are invalid
+   * @throws SketchesArgumentException if the image is too small, or its counts or theta are invalid
    */
   static void checkCompactImage(final MemorySegment seg) {
     checkBounds(0, EMPTY_SIZE, seg.byteSize());
@@ -66,6 +68,7 @@ public abstract class ArrayOfDoublesCompactSketch extends ArrayOfDoublesSketch {
     if (numValues < 1) {
       throw new SketchesArgumentException("Possible corruption: numValues must be positive: " + numValues);
     }
+    ThetaUtil.checkThetaLong(seg.get(JAVA_LONG_UNALIGNED, THETA_LONG));
     final boolean hasEntries = (seg.get(JAVA_BYTE, FLAGS_BYTE) & (1 << Flags.HAS_ENTRIES.ordinal())) != 0;
     if (!hasEntries) { return; }
     checkBounds(0, ENTRIES_START, seg.byteSize());

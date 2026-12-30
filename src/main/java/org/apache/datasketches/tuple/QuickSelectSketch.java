@@ -170,7 +170,7 @@ class QuickSelectSketch<S extends Summary> extends TupleSketch<S> {
       final SummaryFactory<S> summaryFactory,
       final int startingSize,
       final short seedHash) {
-      final long thetaLong = (long) (Long.MAX_VALUE * (double) samplingProbability);
+      final long thetaLong = ThetaUtil.startingThetaLong(samplingProbability);
     super(
         thetaLong,
         true,
@@ -290,10 +290,10 @@ class QuickSelectSketch<S extends Summary> extends TupleSketch<S> {
 
       final boolean isThetaIncluded = (flags & (1 << Flags.IS_THETA_INCLUDED.ordinal())) > 0;
       if (isThetaIncluded) {
-        myThetaLong = seg.get(JAVA_LONG_UNALIGNED, offset);
+        myThetaLong = ThetaUtil.checkThetaLong(seg.get(JAVA_LONG_UNALIGNED, offset));
         offset += Long.BYTES;
       } else {
-        myThetaLong = (long) (Long.MAX_VALUE * (double) mySamplingProbability);
+        myThetaLong = ThetaUtil.startingThetaLong(mySamplingProbability);
       }
 
       int count = 0;
@@ -441,7 +441,7 @@ class QuickSelectSketch<S extends Summary> extends TupleSketch<S> {
     lgCurrentCapacity_ = Integer.numberOfTrailingZeros(startingCapacity);
     empty_ = true;
     retEntries_ = 0;
-    thetaLong_ = (long) (Long.MAX_VALUE * (double) samplingProbability_);
+    thetaLong_ = ThetaUtil.startingThetaLong(samplingProbability_);
     summaryTable_ = null; // wait for the first summary to call Array.newInstance()
     rebuildThreshold_ = setRebuildThreshold(hashTable_, nomEntries_);
   }

@@ -26,6 +26,7 @@ import java.lang.foreign.MemorySegment;
 
 import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.SketchesArgumentException;
+import org.apache.datasketches.thetacommon.ThetaUtil;
 import org.apache.datasketches.tuple.SerializerDeserializer;
 
 /**
@@ -62,7 +63,7 @@ class DirectArrayOfDoublesUnion extends ArrayOfDoublesUnion {
   DirectArrayOfDoublesUnion(final ArrayOfDoublesQuickSelectSketch gadget, final MemorySegment seg) {
     super(gadget);
     seg_ = seg;
-    unionThetaLong_ = seg.get(JAVA_LONG_UNALIGNED, THETA_LONG);
+    unionThetaLong_ = ThetaUtil.checkThetaLong(seg.get(JAVA_LONG_UNALIGNED, THETA_LONG));
   }
 
   @Override

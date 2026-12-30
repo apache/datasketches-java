@@ -121,6 +121,8 @@ public final class ThetaSetOperationBuilder {
    * Sets the upfront uniform sampling probability, <i>p</i>. Although this functionality is
    * implemented for ThetaUnions only, it rarely makes sense to use it. The proper use of upfront
    * sampling is when building the sketches.
+   * If <i>p</i> is smaller than the smallest theta that the union can represent, about 1.08E-19,
+   * the union starts at that smallest theta.
    * @param p <a href="{@docRoot}/resources/dictionary.html#p">See Sampling Probability, <i>p</i></a>
    * @return this ThetaSetOperationBuilder
    */

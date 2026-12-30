@@ -25,6 +25,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED;
 import java.lang.foreign.MemorySegment;
 
 import org.apache.datasketches.common.SketchesArgumentException;
+import org.apache.datasketches.thetacommon.ThetaUtil;
 import org.apache.datasketches.tuple.SerializerDeserializer;
 
 /**
@@ -67,7 +68,7 @@ final class HeapArrayOfDoublesUnion extends ArrayOfDoublesUnion {
 
     final MemorySegment sketchSeg = seg.asSlice(PREAMBLE_SIZE_BYTES, seg.byteSize() - PREAMBLE_SIZE_BYTES);
     final ArrayOfDoublesQuickSelectSketch sketch = new HeapArrayOfDoublesQuickSelectSketch(sketchSeg, seed);
-    return new HeapArrayOfDoublesUnion(sketch, seg.get(JAVA_LONG_UNALIGNED, THETA_LONG));
+    return new HeapArrayOfDoublesUnion(sketch, ThetaUtil.checkThetaLong(seg.get(JAVA_LONG_UNALIGNED, THETA_LONG)));
   }
 
 }

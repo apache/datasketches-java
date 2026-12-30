@@ -38,6 +38,7 @@ import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.ResizeFactor;
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.thetacommon.HashOperations;
+import org.apache.datasketches.thetacommon.ThetaUtil;
 import org.apache.datasketches.tuple.SerializerDeserializer;
 import org.apache.datasketches.tuple.Util;
 
@@ -94,7 +95,7 @@ class DirectArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesQuickSelectSke
     ));
     seg_.set(JAVA_BYTE, NUM_VALUES_BYTE, (byte) numValues);
     seg_.set(JAVA_SHORT_UNALIGNED, SEED_HASH_SHORT, computeSeedHash(seed));
-    thetaLong_ = (long) (Long.MAX_VALUE * (double) samplingProbability);
+    thetaLong_ = ThetaUtil.startingThetaLong(samplingProbability);
     seg_.set(JAVA_LONG_UNALIGNED, THETA_LONG, thetaLong_);
     seg_.set(JAVA_BYTE, LG_NOM_ENTRIES_BYTE, (byte) Integer.numberOfTrailingZeros(nomEntries));
     seg_.set(JAVA_BYTE, LG_CUR_CAPACITY_BYTE, (byte) Integer.numberOfTrailingZeros(startingCapacity));
@@ -276,7 +277,7 @@ class DirectArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesQuickSelectSke
     final int lgResizeFactor = seg_.get(JAVA_BYTE, LG_RESIZE_FACTOR_BYTE);
     final float samplingProbability = seg_.get(JAVA_FLOAT_UNALIGNED, SAMPLING_P_FLOAT);
     final int startingCapacity = Util.getStartingCapacity(getNominalEntries(), lgResizeFactor);
-    thetaLong_ = (long) (Long.MAX_VALUE * (double) samplingProbability);
+    thetaLong_ = ThetaUtil.startingThetaLong(samplingProbability);
     seg_.set(JAVA_LONG_UNALIGNED, THETA_LONG, thetaLong_);
     seg_.set(JAVA_BYTE, LG_CUR_CAPACITY_BYTE, (byte) Integer.numberOfTrailingZeros(startingCapacity));
     seg_.set(JAVA_INT_UNALIGNED, RETAINED_ENTRIES_INT, 0);

@@ -37,6 +37,7 @@ import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.ResizeFactor;
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.thetacommon.HashOperations;
+import org.apache.datasketches.thetacommon.ThetaUtil;
 import org.apache.datasketches.tuple.SerializerDeserializer;
 import org.apache.datasketches.tuple.Util;
 
@@ -75,7 +76,7 @@ final class HeapArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesQuickSelec
     lgNomEntries_ = exactLog2OfLong(ceilingPowerOf2(nomEntries));
     lgResizeFactor_ = lgResizeFactor;
     samplingProbability_ = samplingProbability;
-    thetaLong_ = (long) (Long.MAX_VALUE * (double) samplingProbability);
+    thetaLong_ = ThetaUtil.startingThetaLong(samplingProbability);
     final int startingCapacity = Util.getStartingCapacity(nomEntries, lgResizeFactor);
     keys_ = new long[startingCapacity];
     values_ = new double[startingCapacity * numValues];
@@ -270,7 +271,7 @@ final class HeapArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesQuickSelec
     values_ = values;
     isEmpty_ = true;
     count_ = 0;
-    thetaLong_ = (long) (Long.MAX_VALUE * (double) samplingProbability_);
+    thetaLong_ = ThetaUtil.startingThetaLong(samplingProbability_);
     lgCurrentCapacity_ = Integer.numberOfTrailingZeros(startingCapacity);
     setRebuildThreshold();
   }

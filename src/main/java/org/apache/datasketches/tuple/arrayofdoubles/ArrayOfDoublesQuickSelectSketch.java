@@ -21,6 +21,7 @@ package org.apache.datasketches.tuple.arrayofdoubles;
 
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_INT_UNALIGNED;
+import static java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED;
 import static org.apache.datasketches.common.Util.ceilingPowerOf2;
 import static org.apache.datasketches.common.Util.checkBounds;
 
@@ -61,7 +62,7 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
    * Checks that the given image holds the whole hash table it declares, and that its counts are valid,
    * before anything is allocated or read from it. The serialized form always includes the whole table.
    * @param seg the serialized QuickSelect sketch
-   * @throws SketchesArgumentException if the image is too small or its counts are invalid
+   * @throws SketchesArgumentException if the image is too small, or its counts or theta are invalid
    */
   static void checkQuickSelectImage(final MemorySegment seg) {
     checkBounds(0, ENTRIES_START, seg.byteSize());
@@ -81,6 +82,7 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
     }
     checkBounds(ENTRIES_START, capacity * (SIZE_OF_KEY_BYTES + ((long) SIZE_OF_VALUE_BYTES * numValues)),
         seg.byteSize());
+    ThetaUtil.checkThetaLong(seg.get(JAVA_LONG_UNALIGNED, THETA_LONG));
   }
 
   // these can be derived from other things, but are kept here for performance

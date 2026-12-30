@@ -577,12 +577,11 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
     //check Theta, p
     final float p = extractP(srcSeg);                                   //bytes 12-15
     final long thetaLong = checkThetaLong(extractThetaLong(srcSeg));    //bytes 16-23
-    final double theta = thetaLong / LONG_MAX_VALUE_AS_DOUBLE;
-    //if (lgArrLongs <= lgNomLongs) the sketch is still resizing, thus theta cannot be < p.
-    if (lgArrLongs <= lgNomLongs && theta < p ) {
+    //if (lgArrLongs <= lgNomLongs) the sketch is still resizing, thus theta cannot be less than its starting value.
+    if ((lgArrLongs <= lgNomLongs) && ((p > 1.0f) || (thetaLong < ThetaUtil.startingThetaLong(p)))) {
       throw new SketchesArgumentException(
         "Possible corruption: Theta cannot be < p and lgArrLongs <= lgNomLongs. "
-            + lgArrLongs + " <= " + lgNomLongs + ", Theta: " + theta + ", p: " + p);
+            + lgArrLongs + " <= " + lgNomLongs + ", Theta: " + (thetaLong / LONG_MAX_VALUE_AS_DOUBLE) + ", p: " + p);
     }
   }
 
