@@ -510,8 +510,8 @@ class QuickSelectSketch<S extends Summary> extends TupleSketch<S> {
     if (isInSamplingMode()) {
       sizeBytes += Float.BYTES; // samplingProbability
     }
-    final boolean isThetaIncluded = isInSamplingMode()
-        ? thetaLong_ < samplingProbability_ : thetaLong_ < Long.MAX_VALUE;
+    //without a theta in the image, the reader uses the starting thetaLong
+    final boolean isThetaIncluded = thetaLong_ < ThetaUtil.startingThetaLong(samplingProbability_);
     if (isThetaIncluded) {
       sizeBytes += Long.BYTES;
     }

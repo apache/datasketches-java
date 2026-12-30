@@ -266,7 +266,8 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
   @Override
   public UpdatableThetaSketch rebuild() {
     if (isDirty()) {
-      rebuildDirty();
+      //The table is not out of space, so it must not grow, even if there are no dirty values to remove.
+      forceRebuildDirtyCache();
     }
     return this;
   }
@@ -446,7 +447,7 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
 
   //At tgt size or greater
   //Checks for rare lockup condition
-  // Used by hashUpdate(), rebuild()
+  // Used by enhancedHashInsert(), hashUpdate()
   private void rebuildDirty() {
     final int curCountBefore = curCount_;
     forceRebuildDirtyCache(); //changes curCount_ only

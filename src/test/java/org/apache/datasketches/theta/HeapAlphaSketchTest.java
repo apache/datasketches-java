@@ -37,6 +37,7 @@ import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotEquals;
 import static org.testng.Assert.assertNull;
+import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.fail;
 
@@ -46,6 +47,7 @@ import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.ResizeFactor;
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.common.Util;
+import org.apache.datasketches.thetacommon.HashOperations;
 import org.apache.datasketches.thetacommon.ThetaUtil;
 import org.testng.annotations.Test;
 
@@ -692,6 +694,55 @@ public class HeapAlphaSketchTest {
    */
   static void println(String s) {
     //System.err.println(s); //disable here
+  }
+
+  @Test
+  public void checkTableDoesNotGrowOnRebuild() {
+    final int lgK = 9;
+    final UpdatableThetaSketch sk = UpdatableThetaSketch.builder().setFamily(fam_).setNominalEntries(1 << lgK).build();
+    final UpdatableThetaSketch expected =
+        UpdatableThetaSketch.builder().setFamily(fam_).setNominalEntries(1 << lgK).build();
+    for (int i = 0; i < 5000; i++) {
+      sk.update(i);
+      expected.update(i);
+      if ((i & 1) == 0) { sk.rebuild(); } else { sk.toByteArray(); }
+      assertTrue(sk.getLgArrLongs() <= (lgK + 1));
+      assertFalse(sk.isDirty());
+    }
+    assertEquals(sk.getThetaLong(), expected.getThetaLong());
+    assertEquals(sk.getEstimate(), expected.getEstimate());
+    assertEquals(sk.getRetainedEntries(true), expected.getRetainedEntries(true));
+  }
+
+  @Test
+  public void checkReadImageWithLargerTable() {
+    //Earlier versions could write a valid image with a table of more than twice the nominal entries.
+    final int k = 512;
+    final UpdatableThetaSketch sk = UpdatableThetaSketch.builder().setFamily(fam_).setNominalEntries(k).build();
+    for (int i = 0; i < 5000; i++) { sk.update(i); }
+    final byte[] image = sk.toByteArray();
+    for (int lgArr = 11; lgArr <= 14; lgArr++) {
+      final long[] table = new long[1 << lgArr];
+      HashOperations.hashArrayInsert(sk.getCache(), table, lgArr, sk.getThetaLong());
+      final byte[] larger = new byte[24 + (8 << lgArr)];
+      final MemorySegment seg = MemorySegment.ofArray(larger);
+      MemorySegment.copy(MemorySegment.ofArray(image), 0, seg, 0, 24);
+      MemorySegment.copy(MemorySegment.ofArray(table), 0, seg, 24, 8L << lgArr);
+      seg.set(JAVA_BYTE, PreambleUtil.LG_ARR_LONGS_BYTE, (byte) lgArr);
+
+      final UpdatableThetaSketch sk2 = UpdatableThetaSketch.heapify(seg);
+      final UpdatableThetaSketch expected = UpdatableThetaSketch.heapify(MemorySegment.ofArray(image));
+      assertEquals(sk2.getRetainedEntries(true), sk.getRetainedEntries(true));
+      for (int i = 0; i < 50_000; i++) { sk2.update(i); expected.update(i); }
+      assertEquals(sk2.getEstimate(), expected.getEstimate());
+      assertEquals(sk2.getRetainedEntries(true), expected.getRetainedEntries(true));
+
+      //a table that the image does not hold is still rejected
+      for (final int bad : new int[] {lgArr + 1, 30, 31, 63, 127, -1}) {
+        seg.set(JAVA_BYTE, PreambleUtil.LG_ARR_LONGS_BYTE, (byte) bad);
+        assertThrows(SketchesArgumentException.class, () -> UpdatableThetaSketch.heapify(seg));
+      }
+    }
   }
 
 }

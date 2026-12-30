@@ -183,4 +183,38 @@ public class StartingThetaTest {
       union.union(sk);
     }
   }
+
+  @Test
+  @SuppressWarnings("deprecation")
+  public void updatableTupleImageKeepsTheta() {
+    final DoubleSummaryFactory factory = new DoubleSummaryFactory(DoubleSummary.Mode.Sum);
+    final DoubleSummaryDeserializer deserializer = new DoubleSummaryDeserializer();
+    for (final float p : new float[] {1f, 0.99f, 0.5f, 0.1f, 1e-3f}) {
+      for (final int n : new int[] {0, 1, 100, 10_000, 200_000}) {
+        final UpdatableTupleSketch<Double, DoubleSummary> sk = new UpdatableTupleSketchBuilder<>(factory)
+            .setNominalEntries(64).setSamplingProbability(p).build();
+        for (int i = 0; i < n; i++) { sk.update(i, 1.0); }
+        final UpdatableTupleSketch<Double, DoubleSummary> sk2 =
+            TupleSketch.heapifyUpdatableSketch(seg(sk.toByteArray()), deserializer, factory);
+        for (int round = 0; round < 2; round++) { //the second time after more updates of both
+          assertEquals(sk2.isEmpty(), sk.isEmpty());
+          assertEquals(sk2.getThetaLong(), sk.getThetaLong());
+          assertEquals(sk2.getRetainedEntries(), sk.getRetainedEntries());
+          assertEquals(sk2.getEstimate(), sk.getEstimate());
+          assertEquals(sk2.getLowerBound(2), sk.getLowerBound(2));
+          assertEquals(sk2.getUpperBound(2), sk.getUpperBound(2));
+          for (int i = n; i < (n + 20_000); i++) {
+            sk.update(i, 1.0);
+            sk2.update(i, 1.0);
+          }
+        }
+        sk.reset();
+        sk2.reset();
+        sk.update(1, 1.0);
+        sk2.update(1, 1.0);
+        assertEquals(sk2.getThetaLong(), ThetaUtil.startingThetaLong(p));
+        assertEquals(sk2.getEstimate(), sk.getEstimate());
+      }
+    }
+  }
 }

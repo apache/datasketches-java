@@ -32,7 +32,6 @@ import static org.apache.datasketches.common.Util.computeSeedHash;
 import static org.apache.datasketches.common.Util.setBits;
 
 import java.lang.foreign.MemorySegment;
-import java.util.Arrays;
 
 import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.ResizeFactor;

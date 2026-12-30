@@ -534,6 +534,9 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
     }
   }
 
+  //The largest power of 2 that is a valid Java array length.
+  private static final int MAX_ALPHA_LG_ARR_LONGS = 30;
+
   static void checkSegIntegrity(final MemorySegment srcSeg, final long expectedSeed, final int preambleLongs,
       final int lgNomLongs, final int lgArrLongs) {
 
@@ -557,7 +560,10 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
     Util.checkSeedHashes(seedHash, Util.computeSeedHash(expectedSeed));
 
     //Check lgNomLongs, lgArrLongs and curCount. The hash table grows to at most twice the nominal entries.
-    if ((lgNomLongs > ThetaUtil.MAX_LG_NOM_LONGS) || (lgArrLongs < 0) || (lgArrLongs > (lgNomLongs + 1))) {
+    //The exception is the Alpha sketch, where earlier versions could write a valid image with a larger table.
+    final boolean isAlpha = extractFamilyID(srcSeg) == Family.ALPHA.getID();
+    final int maxLgArrLongs = isAlpha ? MAX_ALPHA_LG_ARR_LONGS : lgNomLongs + 1;
+    if ((lgNomLongs > ThetaUtil.MAX_LG_NOM_LONGS) || (lgArrLongs < 0) || (lgArrLongs > maxLgArrLongs)) {
       throw new SketchesArgumentException("Possible corruption: lgNomLongs: " + lgNomLongs
           + ", lgArrLongs: " + lgArrLongs);
     }
