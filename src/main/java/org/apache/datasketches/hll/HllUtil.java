@@ -181,7 +181,8 @@ final class HllUtil {
     } else { //HLL
       final int auxCount = extractAuxCount(seg);
       final int lgArr = extractLgArr(seg);
-      if ((auxCount < 0) || (auxCount > (1 << lgK)) || ((auxCount > 0) && (lgArr > lgK))) {
+      //The aux table grows when it is more than 3/4 full, thus to at most twice the number of registers.
+      if ((auxCount < 0) || (auxCount > (1 << lgK)) || ((auxCount > 0) && (lgArr > (lgK + 1)))) {
         throw new SketchesArgumentException("Possible Corruption: aux count " + auxCount + ", lgArr " + lgArr);
       }
       final int numAtCurMin = extractNumAtCurMin(seg);

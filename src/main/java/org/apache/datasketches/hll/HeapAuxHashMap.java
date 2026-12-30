@@ -191,7 +191,7 @@ final class HeapAuxHashMap implements AuxHashMap {
   //If the probe comes back to original index, throws an exception.
   private static int find(final int[] auxArr, final int lgAuxArrInts, final int lgConfigK,
       final int slotNo) {
-    assert lgAuxArrInts < lgConfigK;
+    assert lgAuxArrInts <= (lgConfigK + 1) : lgAuxArrInts;
     final int auxArrMask = (1 << lgAuxArrInts) - 1;
     final int configKmask = (1 << lgConfigK) - 1;
     int probe = slotNo & auxArrMask;

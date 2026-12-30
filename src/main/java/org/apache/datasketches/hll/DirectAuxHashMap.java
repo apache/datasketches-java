@@ -169,7 +169,7 @@ final class DirectAuxHashMap implements AuxHashMap {
   //If the probe comes back to original index, throws an exception.
   private static int find(final DirectHllArray host, final int slotNo) {
     final int lgAuxArrInts = extractLgArr(host.seg);
-    assert lgAuxArrInts < host.lgConfigK : lgAuxArrInts;
+    assert lgAuxArrInts <= (host.lgConfigK + 1) : lgAuxArrInts;
     final int auxInts = 1 << lgAuxArrInts;
     final int auxArrMask = auxInts - 1;
     final int configKmask = (1 << host.lgConfigK) - 1;
