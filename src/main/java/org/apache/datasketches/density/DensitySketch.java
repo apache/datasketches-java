@@ -282,7 +282,7 @@ public abstract class DensitySketch<V> implements MemorySegmentStatus {
    * Returns true if this sketch has seen no points.
    * @return true if this sketch is empty
    */
-  public boolean isEmpty() { return numRetained == 0; }
+  public boolean isEmpty() { return n == 0; }
 
   /**
    * Returns true if this sketch has discarded points, so that its results are estimates.
@@ -450,13 +450,15 @@ public abstract class DensitySketch<V> implements MemorySegmentStatus {
   }
 
   //Gives each point a sign that keeps the signed sum of the kernel small, and promotes the points with one of the signs.
+  //If the sum is zero, for example because the points are far apart, either sign is as good. It must be random then,
+  //because a fixed choice would make the estimates too high or too low.
   private void compactLevel(final int height) {
     final ArrayList<V> level = levels.get(height);
     final ThreadLocalRandom random = ThreadLocalRandom.current();
     Collections.shuffle(level, random);
     final int size = level.size();
     final boolean[] promote = new boolean[size];
-    final ArrayList<V> promoted = new ArrayList<>();
+    int numPromoted = 0;
     for (int i = 0; i < size; i++) {
       final V point = level.get(i);
       if (i == 0) {
@@ -467,16 +469,21 @@ public abstract class DensitySketch<V> implements MemorySegmentStatus {
           final double value = kernel.evaluate(point, level.get(j));
           delta += promote[j] ? value : -value;
         }
-        promote[i] = delta < 0;
+        promote[i] = (delta == 0) ? random.nextBoolean() : (delta < 0);
       }
-      if (promote[i]) { promoted.add(point); }
+      if (promote[i]) { numPromoted++; }
+    }
+    //Always keep and discard at least one point. The points are in random order, so any of them can be changed.
+    if ((numPromoted == 0) || (numPromoted == size)) { promote[0] = !promote[0]; }
+    final ArrayList<V> promoted = new ArrayList<>();
+    for (int i = 0; i < size; i++) {
+      if (promote[i]) { promoted.add(level.get(i)); }
     }
     //Nothing but the order of the points has changed so far, so the sketch is still valid if the kernel throws.
     if ((height + 1) == levels.size()) { levels.add(new ArrayList<>()); }
     levels.get(height + 1).addAll(promoted);
     levels.set(height, new ArrayList<>());
     numRetained -= size - promoted.size();
-    while ((levels.size() > 1) && levels.getLast().isEmpty()) { levels.removeLast(); }
   }
 
   //Checks

@@ -223,6 +223,40 @@ public class DensityDoublesSketchTest {
   }
 
   @Test
+  public void pointsFarApart() {
+    //The kernel is exactly 0 between these points. The total weight must still be close to n on average.
+    final int n = 1000;
+    final int runs = 100;
+    double sum = 0;
+    for (int r = 0; r < runs; r++) {
+      final DensityDoublesSketch sk = DensityDoublesSketch.newHeapInstance(10, 1);
+      for (int i = 0; i < n; i++) { sk.update(new double[] {100 * i}); }
+      checkValid(sk);
+      final DensitySketchIterator<double[]> it = sk.iterator();
+      while (it.next()) { sum += it.getWeight(); }
+    }
+    assertEquals(sum / runs / n, 1.0, 0.15);
+  }
+
+  @Test
+  public void mergeRetainsAtLeastOnePoint() {
+    for (int r = 0; r < 200; r++) {
+      final DensityDoublesSketch sk1 = DensityDoublesSketch.newHeapInstance(4, 1);
+      final DensityDoublesSketch sk2 = DensityDoublesSketch.newHeapInstance(4, 1);
+      for (int i = 0; i < 2; i++) {
+        sk1.update(new double[] {100 * i});
+        sk2.update(new double[] {100 * (i + 2)});
+      }
+      sk1.merge(sk2);
+      assertFalse(sk1.isEmpty());
+      assertEquals(sk1.getN(), 4);
+      assertTrue((sk1.getNumRetained() >= 1) && (sk1.getNumRetained() <= 3));
+      checkValid(sk1);
+      assertEquals(DensityDoublesSketch.heapify(seg(sk1.toByteArray())).getN(), 4);
+    }
+  }
+
+  @Test
   public void reset() {
     final DensityDoublesSketch sk = build(10, 3, 1000, 6);
     sk.reset();
