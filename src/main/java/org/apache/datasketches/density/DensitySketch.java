@@ -50,6 +50,11 @@ import org.apache.datasketches.common.SketchesStateException;
  * <a href="https://proceedings.mlr.press/v99/karnin19a/karnin19a.pdf">
  * "Discrepancy, Coresets, and Sketches in Machine Learning"</a>.</p>
  *
+ * <p>The kernel should match the scale of the data. The default Gaussian kernel, <i>exp(-d^2)</i>, is close to zero if
+ * the distance <i>d</i> between two points is more than about 3. If most points are farther apart than that, the sketch
+ * is not much better than a random sample of the same size, and its estimates vary more. In that case, scale the points
+ * or use another kernel.</p>
+ *
  * <p>The serialized form is the same as in C++. It <b>does not record</b> whether the values are floats or doubles,
  * nor which kernel was used. The user must know both in order to read it. Reading an image with the wrong type or
  * another kernel is not always detected, and gives meaningless estimates.</p>

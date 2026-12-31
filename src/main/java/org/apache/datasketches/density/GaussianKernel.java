@@ -21,8 +21,9 @@ package org.apache.datasketches.density;
 
 /**
  * The Gaussian kernel <i>exp(-d<sup>2</sup>)</i>, where <i>d</i> is the Euclidean distance between two points.
- * This is the default kernel of the density sketch, here and in C++. It has no bandwidth parameter:
- * scale the points instead, or use another {@link DensityKernel}.
+ * This is the default kernel of the density sketch, here and in C++. It has no bandwidth parameter,
+ * and is close to zero if <i>d</i> is more than about 3. If most points are farther apart than that, scale the points
+ * or use another {@link DensityKernel}.
  */
 public final class GaussianKernel {
   private static final DensityKernel<double[]> DOUBLES = GaussianKernel::evaluate;
