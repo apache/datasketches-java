@@ -48,6 +48,8 @@ final class Hll4Update {
     AuxHashMap auxHashMap; // = host.getAuxHashMap();
     final int actualOldValue;
     final int shiftedNewValue; //value - curMin
+    int newCurMin = curMin;
+    HeapAuxHashMap newAuxMap = null; //only used if curMin changes
 
     //Based on whether we have an AUX_TOKEN and whether the shiftedNewValue is greater than
     // AUX_TOKEN, we have four cases for how to actually modify the data structure:
@@ -72,6 +74,7 @@ final class Hll4Update {
       actualOldValue = auxHashMap.mustFindValueFor(slotNo);//lgtm [java/dereferenced-value-may-be-null]
       if (newValue <= actualOldValue) { return; }
       //We know that the array will be changed, but we haven't actually updated yet.
+      //The old value is an exception, so it is larger than curMin, and curMin will not change.
       AbstractHllArray.hipAndKxQIncrementalUpdate(host, actualOldValue, newValue);
       shiftedNewValue = newValue - curMin;
       assert (shiftedNewValue >= 0);
@@ -85,6 +88,12 @@ final class Hll4Update {
       actualOldValue = lbOnOldValue;
       shiftedNewValue = newValue - curMin;
       assert (shiftedNewValue >= 0);
+
+      if ((actualOldValue == curMin) && (host.getNumAtCurMin() == 1)) {
+        //This update will increase curMin. Allocate the new aux map before any change, in case the allocation fails.
+        newCurMin = findNewCurMin(host, slotNo, newValue);
+        newAuxMap = buildNewAuxMap(host, newCurMin, slotNo, newValue);
+      }
 
       if (shiftedNewValue >= AUX_TOKEN) { //CASE 3: //892
         //The aux map can grow, so it is updated first. If that fails, the sketch stays the same.
@@ -107,96 +116,101 @@ final class Hll4Update {
     if (actualOldValue == curMin) { //908
       assert (host.getNumAtCurMin() >= 1);
       host.decNumAtCurMin();
-      while (host.getNumAtCurMin() == 0) {
-        //increases curMin by 1, and builds a new aux table,
+      if (host.getNumAtCurMin() == 0) {
+        //increases curMin, replaces the aux table,
         // shifts values in 4-bit table, and recounts curMin
-        shiftToBiggerCurMin(host);
+        shiftToBiggerCurMin(host, newCurMin, newAuxMap);
       }
     }
   }
 
+  //Returns the smallest value of all the slots after slotNo, the last slot at curMin, is changed to newValue.
+  private static int findNewCurMin(final AbstractHllArray host, final int slotNo, final int newValue) {
+    final int configK = 1 << host.getLgConfigK();
+    final int curMin = host.getCurMin();
+    int min = newValue;
+    //The result is almost always curMin + 1, which ends the search early.
+    for (int i = 0; (i < configK) && (min > (curMin + 1)); i++) {
+      if (i == slotNo) { continue; }
+      final int nibble = host.getNibble(i);
+      final int value = (nibble == AUX_TOKEN) ? host.getAuxHashMap().mustFindValueFor(i) : nibble + curMin;
+      if (value < min) { min = value; }
+    }
+    return min;
+  }
+
+  //Returns the aux map for newCurMin with slotNo changed to newValue, or null if there will be no exceptions.
+  //This does not change the host.
+  private static HeapAuxHashMap buildNewAuxMap(final AbstractHllArray host, final int newCurMin,
+      final int slotNo, final int newValue) {
+    final int lgConfigK = host.getLgConfigK();
+    final int configKmask = (1 << lgConfigK) - 1;
+    HeapAuxHashMap newAuxMap = null; //Note: even in the direct case we use a heap aux map temporarily
+    final AuxHashMap oldAuxMap = host.getAuxHashMap();
+    if (oldAuxMap != null) {
+      final PairIterator itr = oldAuxMap.getIterator();
+      while (itr.nextValid()) {
+        final int value = itr.getValue();
+        if ((value - newCurMin) >= AUX_TOKEN) { //the exception remains an exception
+          if (newAuxMap == null) { newAuxMap = new HeapAuxHashMap(LG_AUX_ARR_INTS[lgConfigK], lgConfigK); }
+          newAuxMap.mustAdd(itr.getKey() & configKmask, value);
+        }
+      }
+    }
+    if ((newValue - newCurMin) >= AUX_TOKEN) {
+      if (newAuxMap == null) { newAuxMap = new HeapAuxHashMap(LG_AUX_ARR_INTS[lgConfigK], lgConfigK); }
+      newAuxMap.mustAdd(slotNo, newValue);
+    }
+    return newAuxMap;
+  }
+
   //This scheme only works with two double registers (2 kxq values).
   //  HipAccum, kxq0 and kxq1 remain untouched.
-  //  This changes curMin, numAtCurMin, hllByteArr and auxMap.
+  //  This changes curMin, numAtCurMin, hllByteArr and auxMap. It does not allocate any arrays.
   //Entering this routine assumes that all slots have valid nibbles > 0 and <= 15.
   //An AuxHashMap must exist if any values in the current hllByteArray are already 15.
-  //In C: again-two-registers.c Lines 710 "hhb_shift_to_bigger_curmin"
-  private static void shiftToBiggerCurMin(final AbstractHllArray host) {
+  //In C: again-two-registers.c Lines 710 "hhb_shift_to_bigger_curmin", which increases curMin by 1 at a time.
+  private static void shiftToBiggerCurMin(final AbstractHllArray host, final int newCurMin,
+      final HeapAuxHashMap newAuxMap) {
     final int oldCurMin = host.getCurMin();
-    final int newCurMin = oldCurMin + 1;
-    final int lgConfigK = host.getLgConfigK();
-    final int configK = 1 << lgConfigK;
-    final int configKmask = configK - 1;
+    final int delta = newCurMin - oldCurMin;
+    assert delta > 0;
+    final int configK = 1 << host.getLgConfigK();
+    final AuxHashMap oldAuxMap = host.getAuxHashMap();
 
     int numAtNewCurMin = 0;
     int numAuxTokens = 0;
 
-    // Walk through the slots of 4-bit array decrementing stored values by one unless it
-    // equals AUX_TOKEN, where it is left alone but counted to be checked later.
-    // If oldStoredValue is 0 it is an error.
-    // If the decremented value is 0, we increment numAtNewCurMin.
+    // Walk through the slots of 4-bit array subtracting delta from the stored values. An AUX_TOKEN is left alone,
+    // unless its value is not an exception anymore.
+    // If oldStoredValue is less than delta it is an error.
+    // If the new value is 0, we increment numAtNewCurMin.
     // Because getNibble is masked to 4 bits oldStoredValue can never be > 15 or negative
     for (int i = 0; i < configK; i++) { //724
-      int oldStoredNibble = host.getNibble(i);
-      if (oldStoredNibble == 0) {
-        throw new SketchesStateException("Array slots cannot be 0 at this point.");
-      }
+      final int oldStoredNibble = host.getNibble(i);
+      final int newShiftedVal;
       if (oldStoredNibble < AUX_TOKEN) {
-        host.putNibble(i, --oldStoredNibble);
-        if (oldStoredNibble == 0) { numAtNewCurMin++; }
+        newShiftedVal = oldStoredNibble - delta;
+        if (newShiftedVal < 0) {
+          throw new SketchesStateException("Array slots cannot be less than the new curMin at this point.");
+        }
       } else { //oldStoredNibble == AUX_TOKEN
-        numAuxTokens++;
-        assert host.getAuxHashMap() != null : "AuxHashMap cannot be null at this point.";
-      }
-    }
-
-    //If old AuxHashMap exists, walk through it updating some slots and build a new AuxHashMap
-    // if needed.
-    AuxHashMap newAuxMap = null;
-    final AuxHashMap oldAuxMap = host.getAuxHashMap();
-    if (oldAuxMap != null) {
-      int slotNum;
-      int oldActualVal;
-      int newShiftedVal;
-
-      final PairIterator itr = oldAuxMap.getIterator();
-      while (itr.nextValid()) {
-        slotNum = itr.getKey() & configKmask;
-        oldActualVal = itr.getValue();
-        newShiftedVal = oldActualVal - newCurMin;
+        assert oldAuxMap != null : "AuxHashMap cannot be null at this point.";
+        newShiftedVal = oldAuxMap.mustFindValueFor(i) - newCurMin;
         assert newShiftedVal >= 0;
-
-        assert host.getNibble(slotNum) == AUX_TOKEN
-            : "Array slot != AUX_TOKEN: " + host.getNibble(slotNum);
-        if (newShiftedVal < AUX_TOKEN) { //756
-          assert (newShiftedVal == 14);
-          // The former exception value isn't one anymore, so it stays out of new AuxHashMap.
-          // Correct the AUX_TOKEN value in the HLL array to the newShiftedVal (14).
-          host.putNibble(slotNum, newShiftedVal);
-          numAuxTokens--;
+        if (newShiftedVal >= AUX_TOKEN) {
+          numAuxTokens++;
+          continue;
         }
-        else { //newShiftedVal >= AUX_TOKEN
-          // the former exception remains an exception, so must be added to the newAuxMap
-          if (newAuxMap == null) {
-            //Note: even in the direct case we use a heap aux map temporarily
-            newAuxMap = new HeapAuxHashMap(LG_AUX_ARR_INTS[lgConfigK], lgConfigK);
-          }
-          newAuxMap.mustAdd(slotNum, oldActualVal);
-        }
-      } //end scan of oldAuxMap
-    } //end if (auxHashMap != null)
-    else { //oldAuxMap == null
-      assert numAuxTokens == 0 : "auxTokens: " + numAuxTokens;
+      }
+      host.putNibble(i, newShiftedVal);
+      if (newShiftedVal == 0) { numAtNewCurMin++; }
     }
 
-    if (newAuxMap != null) {
-      assert newAuxMap.getAuxCount() == numAuxTokens : "auxCount: " + newAuxMap.getAuxCount()
-        + ", HLL tokens: " + numAuxTokens;
-    }
-    host.putAuxHashMap(newAuxMap, false); //if we are direct, this will do the right thing
-
+    assert ((newAuxMap == null) ? 0 : newAuxMap.getAuxCount()) == numAuxTokens : "HLL tokens: " + numAuxTokens;
     host.putCurMin(newCurMin);
     host.putNumAtCurMin(numAtNewCurMin);
+    host.putAuxHashMap(newAuxMap, false); //if we are direct, this will do the right thing
   } //end of shiftToBiggerCurMin
 
 }

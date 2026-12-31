@@ -65,6 +65,7 @@ final class Rebuilder {
     final int lgArrLongs = extractLgArrLongs(seg);
     final int arrLongs = 1 << lgArrLongs;
     final long[] tmpArr = new long[arrLongs];
+    final long[] tgtArr = new long[arrLongs]; //before any change, in case the allocation fails
     final int preBytes = preambleLongs << 3;
     MemorySegment.copy(seg, JAVA_LONG_UNALIGNED, preBytes, tmpArr, 0, arrLongs);
 
@@ -74,7 +75,6 @@ final class Rebuilder {
     insertThetaLong(seg, newThetaLong); //UPDATE thetaLong
 
     //Rebuild to clean up dirty data, update count
-    final long[] tgtArr = new long[arrLongs];
     final int newCurCount =
         HashOperations.hashArrayInsert(tmpArr, tgtArr, lgArrLongs, newThetaLong);
     insertCurCount(seg, newCurCount); //UPDATE curCount

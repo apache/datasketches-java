@@ -239,22 +239,29 @@ class HeapQuickSelectSketch extends HeapUpdateSketch {
     }
 
     //The duplicate test
-    if (HashOperations.hashSearchOrInsert(cache_, lgArrLongs_, hash) >= 0) {
+    final int index = HashOperations.hashSearchOrInsert(cache_, lgArrLongs_, hash);
+    if (index >= 0) {
       return RejectedDuplicate; //Duplicate, not inserted
     }
     //insertion occurred, must increment curCount
     curCount_++;
 
     if (isOutOfSpace(curCount_)) { //we need to do something, we are out of space
-      //must rebuild or resize
-      if (lgArrLongs_ <= lgNomLongs_) { //resize
-        resizeCache();
-        return InsertedCountIncrementedResized;
+      try {
+        //must rebuild or resize
+        if (lgArrLongs_ <= lgNomLongs_) { //resize
+          resizeCache();
+          return InsertedCountIncrementedResized;
+        }
+        //Already at tgt size, must rebuild
+        assert (lgArrLongs_ == (lgNomLongs_ + 1)) : "lgArr: " + lgArrLongs_ + ", lgNom: " + lgNomLongs_;
+        quickSelectAndRebuild(); //Changes thetaLong_, curCount_, reassigns cache
+        return InsertedCountIncrementedRebuilt;
+      } catch (final OutOfMemoryError e) { //undo the update, otherwise the table would be too full
+        cache_[~index] = 0;
+        curCount_--;
+        throw e;
       }
-      //Already at tgt size, must rebuild
-      assert (lgArrLongs_ == (lgNomLongs_ + 1)) : "lgArr: " + lgArrLongs_ + ", lgNom: " + lgNomLongs_;
-      quickSelectAndRebuild(); //Changes thetaLong_, curCount_, reassigns cache
-      return InsertedCountIncrementedRebuilt;
     }
     return InsertedCountIncremented;
   }
@@ -277,9 +284,8 @@ class HeapQuickSelectSketch extends HeapUpdateSketch {
     final int lgMaxArrLongs = lgNomLongs_ + 1;
     final int lgDeltaLongs = lgMaxArrLongs - lgArrLongs_;
     final int lgResizeFactor = max(min(rf.lg(), lgDeltaLongs), 1); //rf_.lg() could be 0
-    lgArrLongs_ += lgResizeFactor; // new arr size
-
-    final long[] tgtArr = new long[1 << lgArrLongs_];
+    final long[] tgtArr = new long[1 << (lgArrLongs_ + lgResizeFactor)];
+    lgArrLongs_ += lgResizeFactor; // new arr size, after the allocation, in case it fails
     final int newCount = HashOperations.hashArrayInsert(cache_, tgtArr, lgArrLongs_, thetaLong_);
 
     assert newCount == curCount_;  //Assumes no dirty values.
@@ -295,10 +301,10 @@ class HeapQuickSelectSketch extends HeapUpdateSketch {
 
     final int pivot = (1 << lgNomLongs_) + 1; // pivot for QS = k + 1
 
+    final long[] tgtArr = new long[arrLongs]; //before any change, in case the allocation fails
     thetaLong_ = selectExcludingZeros(cache_, curCount_, pivot); //messes up the cache_
 
     // now we rebuild to clean up dirty data, update count, reconfigure as a hash table
-    final long[] tgtArr = new long[arrLongs];
     curCount_ = HashOperations.hashArrayInsert(cache_, tgtArr, lgArrLongs_, thetaLong_);
     cache_ = tgtArr;
     //hashTableThreshold stays the same

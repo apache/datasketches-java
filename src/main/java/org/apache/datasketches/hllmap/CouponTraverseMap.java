@@ -65,16 +65,21 @@ final class CouponTraverseMap extends Map {
   }
 
   static CouponTraverseMap getInstance(final int keySizeBytes, final int maxCouponsPerKey) {
+    return getInstance(COUPON_MAP_MIN_NUM_ENTRIES, keySizeBytes, maxCouponsPerKey);
+  }
+
+  private static CouponTraverseMap getInstance(final int tableEntries, final int keySizeBytes,
+      final int maxCouponsPerKey) {
     final CouponTraverseMap map = new CouponTraverseMap(keySizeBytes, maxCouponsPerKey);
-    map.tableEntries_ = COUPON_MAP_MIN_NUM_ENTRIES;
+    map.tableEntries_ = tableEntries;
     map.capacityEntries_ = (int)(map.tableEntries_ * COUPON_MAP_GROW_TRIGGER_FACTOR);
     map.numActiveKeys_ = 0;
     map.numDeletedKeys_ = 0;
     map.entrySizeBytes_ = updateEntrySizeBytes(map.tableEntries_, keySizeBytes, maxCouponsPerKey);
 
-    map.keysArr_ = new byte[COUPON_MAP_MIN_NUM_ENTRIES * keySizeBytes];
-    map.couponsArr_ = new short[COUPON_MAP_MIN_NUM_ENTRIES * maxCouponsPerKey];
-    map.stateArr_ = new byte[COUPON_MAP_MIN_NUM_ENTRIES_ARR_SIZE];
+    map.keysArr_ = new byte[tableEntries * keySizeBytes];
+    map.couponsArr_ = new short[tableEntries * maxCouponsPerKey];
+    map.stateArr_ = new byte[(int) Math.ceil(tableEntries / 8.0)];
     return map;
   }
 
@@ -240,33 +245,29 @@ final class CouponTraverseMap extends Map {
   }
 
   private void resize() { //can grow or shrink
-    final byte[] oldKeysArr = keysArr_;
-    final short[] oldCouponsArr = couponsArr_;
-    final byte[] oldStateArr = stateArr_;
-    final int oldSizeKeys = tableEntries_;
-    tableEntries_ = Math.max(
+    final int newTableEntries = Math.max(
       nextPrime((int) (numActiveKeys_ / COUPON_MAP_TARGET_FILL_FACTOR)),
       COUPON_MAP_MIN_NUM_ENTRIES
     );
-    capacityEntries_ = (int)(tableEntries_ * COUPON_MAP_GROW_TRIGGER_FACTOR);
-    numActiveKeys_ = 0;
-    numDeletedKeys_ = 0;
-    entrySizeBytes_ = updateEntrySizeBytes(tableEntries_, keySizeBytes_, maxCouponsPerKey_);
-
-    keysArr_ = new byte[tableEntries_ * keySizeBytes_];
-    couponsArr_ = new short[tableEntries_ * maxCouponsPerKey_];
-    stateArr_ = new byte[(int) Math.ceil(tableEntries_ / 8.0)];
-
-    //move data
-    for (int i = 0; i < oldSizeKeys; i++) {
-      if (isBitSet(oldStateArr, i) && (oldCouponsArr[i * maxCouponsPerKey_] != 0)) {
+    //Fill a separate map first, so that this one is unchanged if an allocation fails.
+    final CouponTraverseMap newMap = getInstance(newTableEntries, keySizeBytes_, maxCouponsPerKey_);
+    for (int i = 0; i < tableEntries_; i++) {
+      if (isBitSet(stateArr_, i) && (couponsArr_[i * maxCouponsPerKey_] != 0)) {
         final byte[] key =
-            Arrays.copyOfRange(oldKeysArr, i * keySizeBytes_, (i * keySizeBytes_) + keySizeBytes_);
-        final int index = insertKey(key);
-        System.arraycopy(oldCouponsArr, i * maxCouponsPerKey_, couponsArr_,
+            Arrays.copyOfRange(keysArr_, i * keySizeBytes_, (i * keySizeBytes_) + keySizeBytes_);
+        final int index = newMap.insertKey(key);
+        System.arraycopy(couponsArr_, i * maxCouponsPerKey_, newMap.couponsArr_,
             index * maxCouponsPerKey_, maxCouponsPerKey_);
       }
     }
+    tableEntries_ = newMap.tableEntries_;
+    capacityEntries_ = newMap.capacityEntries_;
+    numActiveKeys_ = newMap.numActiveKeys_;
+    numDeletedKeys_ = 0;
+    entrySizeBytes_ = newMap.entrySizeBytes_;
+    keysArr_ = newMap.keysArr_;
+    couponsArr_ = newMap.couponsArr_;
+    stateArr_ = newMap.stateArr_;
   }
 
   // for internal use during resize, so no resize check here

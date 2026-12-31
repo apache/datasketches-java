@@ -340,7 +340,8 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
     }
 
     //NOT dirty, the other duplicate or inserted test
-    if (HashOperations.hashSearchOrInsert(cache_, lgArrLongs_, hash) >= 0) {
+    final int index = HashOperations.hashSearchOrInsert(cache_, lgArrLongs_, hash);
+    if (index >= 0) {
       return UpdateReturnState.RejectedDuplicate;
     }
     //insertion occurred, must increment
@@ -356,16 +357,17 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
       } else //inserts (not entries!) <= k. It may not be at tgt size.
       //Check size, don't decrement theta. count already ++, empty_ already false;
       if (isOutOfSpace(curCount_)) {
-        resizeClean(); //not dirty, not at tgt size.
+        makeSpace(~index, thetaLong_, false); //not dirty, not at tgt size.
       }
     }
     else { //r > 0: sketch mode and not dirty (e.g., after a rebuild).
       //dec theta, make dirty, cnt already ++, must be at tgt size or larger. check for rebuild
       assert (lgArrLongs_ > lgNomLongs_) : "lgArr: " + lgArrLongs_ + ", lgNom: " + lgNomLongs_;
+      final long priorThetaLong = thetaLong_;
       thetaLong_ = (long) (thetaLong_ * alpha_); //decrement theta
       dirty_ = true; //now may have dirty values
       if (isOutOfSpace(curCount_)) {
-        rebuildDirty(); // at tgt size and maybe dirty
+        makeSpace(~index, priorThetaLong, false); // at tgt size and maybe dirty
       }
     }
     return UpdateReturnState.InsertedCountIncremented;
@@ -437,17 +439,38 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
     // must be zero, so insert and increment
     assert (curTableHash == 0);
     hashTable[curProbe] = hash;
+    final long priorThetaLong = thetaLong_;
     thetaLong_ = (long) (thetaLong_ * alpha_); //decrement theta
     dirty_ = true; //the decremented theta could have produced a new dirty value
     if (++curCount_ > hashTableThreshold_) {
-      rebuildDirty(); //at tgt size and maybe dirty
+      makeSpace(curProbe, priorThetaLong, true); //at tgt size and maybe dirty
     }
     return InsertedCountIncremented;
   }
 
+  //Rebuilds or resizes the cache after an insert into an empty slot. If this cannot allocate memory, it undoes
+  // the insert. The arguments are the slot, and the values of thetaLong_ and dirty_ before the insert.
+  // Used by enhancedHashInsert(), hashUpdate()
+  private void makeSpace(final int index, final long priorThetaLong, final boolean priorDirty) {
+    final long[] priorCache = cache_;
+    try {
+      if (dirty_) { rebuildDirty(); }
+      else { resizeClean(); }
+    } catch (final OutOfMemoryError e) {
+      //A new cache means that the rebuild was done and only the resize after it failed. That state is valid.
+      if (cache_ == priorCache) {
+        cache_[index] = 0;
+        curCount_--;
+        thetaLong_ = priorThetaLong;
+        dirty_ = priorDirty;
+      }
+      throw e;
+    }
+  }
+
   //At tgt size or greater
   //Checks for rare lockup condition
-  // Used by enhancedHashInsert(), hashUpdate()
+  // Used by makeSpace()
   private void rebuildDirty() {
     final int curCountBefore = curCount_;
     forceRebuildDirtyCache(); //changes curCount_ only
@@ -459,7 +482,7 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
 
   //curCount > hashTableThreshold
   //Checks for rare lockup condition
-  // Used by hashUpdate()
+  // Used by makeSpace()
   private void resizeClean() {
     //must resize, but are we at tgt size?
     final int lgTgtLongs = lgNomLongs_ + 1;
@@ -480,8 +503,8 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
   // Used by rebuildDirty(), resizeClean()
   private void forceResizeCleanCache(final int lgResizeFactor) {
     assert (!dirty_); // Should never be dirty before a resize.
-    lgArrLongs_ += lgResizeFactor; // new tgt size
-    final long[] tgtArr = new long[1 << lgArrLongs_];
+    final long[] tgtArr = new long[1 << (lgArrLongs_ + lgResizeFactor)];
+    lgArrLongs_ += lgResizeFactor; // new tgt size, after the allocation, in case it fails
     final int newCount = HashOperations.hashArrayInsert(cache_, tgtArr, lgArrLongs_, thetaLong_);
     assert (curCount_ == newCount);
     curCount_ = newCount;

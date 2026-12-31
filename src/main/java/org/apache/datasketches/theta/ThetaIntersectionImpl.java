@@ -244,6 +244,27 @@ final class ThetaIntersectionImpl extends ThetaIntersection {
       return;
     }
     Util.checkSeedHashes(seedHash_, sketchIn.getSeedHash());
+    final long priorThetaLong = thetaLong_;
+    final int priorCurCount = curCount_;
+    final int priorLgArrLongs = lgArrLongs_;
+    final long[] priorHashTable = hashTable_;
+    try {
+      intersectNonEmpty(sketchIn);
+    } catch (final OutOfMemoryError e) { //undo, the entries of the hash table have not changed yet
+      thetaLong_ = priorThetaLong;
+      curCount_ = priorCurCount;
+      lgArrLongs_ = priorLgArrLongs;
+      hashTable_ = priorHashTable;
+      if (wseg_ != null) {
+        insertThetaLong(wseg_, thetaLong_);
+        insertCurCount(wseg_, curCount_);
+        insertLgArrLongs(wseg_, lgArrLongs_);
+      }
+      throw e;
+    }
+  }
+
+  private void intersectNonEmpty(final ThetaSketch sketchIn) {
     //Set minTheta
     thetaLong_ = min(thetaLong_, sketchIn.getThetaLong()); //Theta rule
     empty_ = false;

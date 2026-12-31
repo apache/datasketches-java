@@ -76,6 +76,22 @@ final class PairTable {
     return table;
   }
 
+  /**
+   * Clears the table and makes room for the given number of pairs, so that inserting them will not allocate memory.
+   * The size is the same as if the pairs were inserted one by one after a clear().
+   * @param newNumPairs the number of pairs to make room for
+   */
+  void clearAndReserve(final int newNumPairs) {
+    int newLgSizeInts = lgSizeInts;
+    while (((long) upsizeDenom * newNumPairs) > ((long) upsizeNumer << newLgSizeInts)) { newLgSizeInts++; }
+    if (newLgSizeInts > lgSizeInts) {
+      checkLgSizeInts(newLgSizeInts);
+      slotsArr = new int[1 << newLgSizeInts]; //before any other change, in case the allocation fails
+      lgSizeInts = newLgSizeInts;
+    }
+    clear();
+  }
+
   PairTable clear() {
     Arrays.fill(slotsArr, -1);
     numPairs = 0;
@@ -116,7 +132,7 @@ final class PairTable {
     final int oldSize = 1 << lgSizeInts;
     rtAssert(newSize > numPairs);
     final int[] oldSlotsArr = slotsArr;
-    slotsArr = new int[newSize];
+    slotsArr = new int[newSize]; //before any other change, in case the allocation fails
     Arrays.fill(slotsArr, -1);
     lgSizeInts = newLgSizeInts;
     for (int i = 0; i < oldSize; i++) {
@@ -176,14 +192,54 @@ final class PairTable {
       assert (fetched == -1);
       arr[probe] = item;
       table.numPairs += 1;
-      while ((upsizeDenom * table.numPairs) > (upsizeNumer * (1 << table.lgSizeInts))) {
-        table.rebuild(table.lgSizeInts + 1);
+      try {
+        while ((upsizeDenom * table.numPairs) > (upsizeNumer * (1 << table.lgSizeInts))) {
+          table.rebuild(table.lgSizeInts + 1);
+        }
+      } catch (final OutOfMemoryError e) { //undo the insert, unless the table has already grown
+        if (table.slotsArr == arr) {
+          arr[probe] = -1;
+          table.numPairs -= 1;
+        }
+        throw e;
       }
       return true;
     }
   }
 
   static boolean maybeDelete(final PairTable table, final int item) {
+    if (!deleteOnly(table, item)) { return false; }
+    // shrink if necessary
+    try {
+      while (((downsizeDenom * table.numPairs)
+              < (downsizeNumer * (1 << table.lgSizeInts))) && (table.lgSizeInts > 2)) {
+        table.rebuild(table.lgSizeInts - 1);
+      }
+    } catch (final OutOfMemoryError e) { //undo the delete
+      insertOnly(table, item);
+      throw e;
+    }
+    return true;
+  }
+
+  /**
+   * Inserts an item that is not in the table, without growing the table. The caller must know that there is room,
+   * for example, because it has just deleted the item.
+   * @param table the given table
+   * @param item the item to insert
+   */
+  static void insertOnly(final PairTable table, final int item) {
+    mustInsert(table, item);
+    table.numPairs += 1;
+  }
+
+  /**
+   * Deletes the item, if it is in the table, without shrinking the table. This does not allocate memory.
+   * @param table the given table
+   * @param item the item to delete
+   * @return true if the item was in the table
+   */
+  static boolean deleteOnly(final PairTable table, final int item) {
     //SHARED CODE (implemented as a macro in C and expanded here)
     final int lgSizeInts = table.lgSizeInts;
     final int sizeInts = 1 << lgSizeInts;
@@ -212,12 +268,6 @@ final class PairTable {
         arr[probe] = -1;
         mustInsert(table, fetched);
         probe = (probe + 1) & mask; fetched = arr[probe];
-      }
-
-      // shrink if necessary
-      while (((downsizeDenom * table.numPairs)
-              < (downsizeNumer * (1 << table.lgSizeInts))) && (table.lgSizeInts > 2)) {
-        table.rebuild(table.lgSizeInts - 1);
       }
       return true;
     }

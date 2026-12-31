@@ -163,6 +163,11 @@ final class HllMap extends Map {
   int findOrInsertKey(final byte[] key) {
     int entryIndex = findKey(key);
     if (entryIndex < 0) { //key not found, initialize new row
+      if ((curCountEntries_ + 1) > capacityEntries_) {
+        resize(); //before the insert, in case an allocation fails
+        entryIndex = findKey(key);
+        assert entryIndex < 0;
+      }
       entryIndex = ~entryIndex;
       System.arraycopy(key, 0, keysArr_, entryIndex * keySizeBytes_, keySizeBytes_);
       setBit(stateArr_, entryIndex);
@@ -170,11 +175,6 @@ final class HllMap extends Map {
       invPow2SumLoArr_[entryIndex] = 0;
       hipEstAccumArr_[entryIndex] = 0;
       curCountEntries_++;
-      if (curCountEntries_ > capacityEntries_) {
-        resize();
-        entryIndex = findKey(key);
-        assert entryIndex >= 0;
-      }
     }
     return entryIndex;
   }

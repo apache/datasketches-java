@@ -545,15 +545,22 @@ public final class CpcSketch {
     // Construct the full-sized bit matrix that corresponds to the sketch
     final long[] bitMatrix = CpcUtil.bitMatrixOfSketch(sketch);
 
+    final long maskForClearingWindow = (0XFFL << newOffset) ^ -1L;
+    final long maskForFlippingEarlyZone = (1L << newOffset) - 1L;
+
+    // Count the surprises first, so that the table is allocated before any of the pairs or the window change.
+    int numSurprises = 0;
+    for (int i = 0; i < k; i++) {
+      numSurprises += Long.bitCount((bitMatrix[i] & maskForClearingWindow) ^ maskForFlippingEarlyZone);
+    }
+
     // refresh the KXP register on every 8th window shift.
     if ((newOffset & 0x7) == 0) { refreshKXP(sketch, bitMatrix); }
 
-    sketch.pairTable.clear();
+    sketch.pairTable.clearAndReserve(numSurprises); // the last step that can allocate memory
 
     final PairTable table = sketch.pairTable;
     final byte[] window = sketch.slidingWindow;
-    final long maskForClearingWindow = (0XFFL << newOffset) ^ -1L;
-    final long maskForFlippingEarlyZone = (1L << newOffset) - 1L;
     long allSurprisesORed = 0;
 
     for (int i = 0; i < k; i++) {
@@ -599,10 +606,22 @@ public final class CpcSketch {
     assert (sketch.pairTable != null);
     final boolean isNovel = PairTable.maybeInsert(sketch.pairTable, rowCol);
     if (isNovel) {
+      final double priorKxp = sketch.kxp;
+      final double priorHipEstAccum = sketch.hipEstAccum;
       sketch.numCoupons += 1;
       updateHIP(sketch, rowCol);
       final long c32post = sketch.numCoupons << 5;
-      if (c32post >= (3L * k)) { promoteSparseToWindowed(sketch); } // C >= 3K/32
+      if (c32post >= (3L * k)) { // C >= 3K/32
+        try {
+          promoteSparseToWindowed(sketch);
+        } catch (final OutOfMemoryError e) { //undo the update
+          PairTable.deleteOnly(sketch.pairTable, rowCol);
+          sketch.numCoupons -= 1;
+          sketch.kxp = priorKxp;
+          sketch.hipEstAccum = priorHipEstAccum;
+          throw e;
+        }
+      }
     }
   }
 
@@ -642,11 +661,25 @@ public final class CpcSketch {
     }
 
     if (isNovel) {
+      final double priorKxp = sketch.kxp;
+      final double priorHipEstAccum = sketch.hipEstAccum;
       sketch.numCoupons += 1;
       updateHIP(sketch, rowCol);
       final long c8post = sketch.numCoupons << 3;
       if (c8post >= ((27L + w8pre) * k)) {
-        modifyOffset(sketch, sketch.windowOffset + 1);
+        try {
+          modifyOffset(sketch, sketch.windowOffset + 1);
+        } catch (final OutOfMemoryError e) { //undo the update, the offset, window and pairs have not changed yet
+          if (col < sketch.windowOffset) { PairTable.insertOnly(sketch.pairTable, rowCol); }
+          else if (col < (sketch.windowOffset + 8)) {
+            sketch.slidingWindow[rowCol >>> 6] &= (byte) ~(1 << (col - sketch.windowOffset));
+          }
+          else { PairTable.deleteOnly(sketch.pairTable, rowCol); }
+          sketch.numCoupons -= 1;
+          sketch.kxp = priorKxp;
+          sketch.hipEstAccum = priorHipEstAccum;
+          throw e;
+        }
         assert (sketch.windowOffset >= 1) && (sketch.windowOffset <= 56);
         final int w8post = sketch.windowOffset << 3;
         assert c8post < ((27L + w8post) * k); // C < (K * 27/8) + (K * windowOffset)

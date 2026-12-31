@@ -72,8 +72,11 @@ final class CouponHashMap extends Map {
 
   static CouponHashMap getInstance(final int keySizeBytes, final int maxCouponsPerKey) {
     checkMaxCouponsPerKey(maxCouponsPerKey);
-    final int tableEntries = COUPON_MAP_MIN_NUM_ENTRIES;
+    return getInstance(COUPON_MAP_MIN_NUM_ENTRIES, keySizeBytes, maxCouponsPerKey);
+  }
 
+  private static CouponHashMap getInstance(final int tableEntries, final int keySizeBytes,
+      final int maxCouponsPerKey) {
     final CouponHashMap map = new CouponHashMap(keySizeBytes, maxCouponsPerKey);
     map.tableEntries_ = tableEntries;
     map.capacityEntries_ = (int)(tableEntries * COUPON_MAP_GROW_TRIGGER_FACTOR);
@@ -275,41 +278,38 @@ final class CouponHashMap extends Map {
   }
 
   private void resize() {
-    final byte[] oldKeysArr = keysArr_;
-    final short[] oldCouponMapArr = couponsArr_;
-    final byte[] oldCurCountsArr = curCountsArr_;
-    final float[] oldInvPow2SumArr = invPow2SumArr_;
-    final float[] oldHipEstAccumArr = hipEstAccumArr_;
-    final int oldNumEntries = tableEntries_;
-    tableEntries_ = Math.max(
+    final int newTableEntries = Math.max(
       nextPrime((int) (numActiveKeys_ / COUPON_MAP_TARGET_FILL_FACTOR)),
       COUPON_MAP_MIN_NUM_ENTRIES
     );
-    capacityEntries_ = (int)(tableEntries_ * COUPON_MAP_GROW_TRIGGER_FACTOR);
-    keysArr_ = new byte[tableEntries_ * keySizeBytes_];
-    couponsArr_ = new short[tableEntries_ * maxCouponsPerKey_];
-    curCountsArr_ = new byte[tableEntries_];
-    invPow2SumArr_ = new float[tableEntries_];
-    hipEstAccumArr_ = new float[tableEntries_];
-    numActiveKeys_ = 0;
-    numDeletedKeys_ = 0;
-    for (int i = 0; i < oldNumEntries; i++) {
-      if ((oldCurCountsArr[i] != 0) && (oldCurCountsArr[i] != DELETED_KEY_MARKER)) {
+    //Fill a separate map first, so that this one is unchanged if an allocation fails.
+    final CouponHashMap newMap = getInstance(newTableEntries, keySizeBytes_, maxCouponsPerKey_);
+    for (int i = 0; i < tableEntries_; i++) {
+      if ((curCountsArr_[i] != 0) && (curCountsArr_[i] != DELETED_KEY_MARKER)) {
         //extract an old valid key
         final byte[] key =
-            Arrays.copyOfRange(oldKeysArr, i * keySizeBytes_, (i * keySizeBytes_) + keySizeBytes_);
+            Arrays.copyOfRange(keysArr_, i * keySizeBytes_, (i * keySizeBytes_) + keySizeBytes_);
         //insert the key and get its index
-        final int index = insertKey(key);
+        final int index = newMap.insertKey(key);
         //copy the coupons array into that index
-        System.arraycopy(oldCouponMapArr, i * maxCouponsPerKey_, couponsArr_,
+        System.arraycopy(couponsArr_, i * maxCouponsPerKey_, newMap.couponsArr_,
             index * maxCouponsPerKey_, maxCouponsPerKey_);
         //transfer the count
-        curCountsArr_[index] = oldCurCountsArr[i];
+        newMap.curCountsArr_[index] = curCountsArr_[i];
         //transfer the HIP registers
-        invPow2SumArr_[index] = oldInvPow2SumArr[i];
-        hipEstAccumArr_[index] = oldHipEstAccumArr[i];
+        newMap.invPow2SumArr_[index] = invPow2SumArr_[i];
+        newMap.hipEstAccumArr_[index] = hipEstAccumArr_[i];
       }
     }
+    tableEntries_ = newMap.tableEntries_;
+    capacityEntries_ = newMap.capacityEntries_;
+    numActiveKeys_ = newMap.numActiveKeys_;
+    numDeletedKeys_ = 0;
+    keysArr_ = newMap.keysArr_;
+    couponsArr_ = newMap.couponsArr_;
+    curCountsArr_ = newMap.curCountsArr_;
+    invPow2SumArr_ = newMap.invPow2SumArr_;
+    hipEstAccumArr_ = newMap.hipEstAccumArr_;
   }
 
   // for internal use by resize, no resize check and no deleted key check here
