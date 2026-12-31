@@ -302,6 +302,16 @@ class DirectArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesQuickSelectSke
   }
 
   @Override
+  protected void removeLastInserted(final int index) {
+    seg_.set(JAVA_LONG_UNALIGNED, keysOffset_ + ((long) SIZE_OF_KEY_BYTES * index), 0L);
+    final int count = seg_.get(JAVA_INT_UNALIGNED, RETAINED_ENTRIES_INT) - 1;
+    seg_.set(JAVA_INT_UNALIGNED, RETAINED_ENTRIES_INT, count);
+    if (count == 0) {
+      clearBits(seg_, FLAGS_BYTE, (byte) (1 << Flags.HAS_ENTRIES.ordinal()));
+    }
+  }
+
+  @Override
   protected final int getCurrentCapacity() {
     return 1 << seg_.get(JAVA_BYTE, LG_CUR_CAPACITY_BYTE);
   }
