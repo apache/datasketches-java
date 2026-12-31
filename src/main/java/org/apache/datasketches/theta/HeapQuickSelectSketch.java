@@ -23,7 +23,6 @@ import static java.lang.Math.max;
 import static java.lang.Math.min;
 import static java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED;
 import static org.apache.datasketches.common.QuickSelect.selectExcludingZeros;
-import static org.apache.datasketches.common.Util.LONG_MAX_VALUE_AS_DOUBLE;
 import static org.apache.datasketches.theta.PreambleUtil.extractCurCount;
 import static org.apache.datasketches.theta.PreambleUtil.extractFamilyID;
 import static org.apache.datasketches.theta.PreambleUtil.extractLgArrLongs;
@@ -94,7 +93,7 @@ class HeapQuickSelectSketch extends HeapUpdateSketch {
     lgArrLongs_ = ThetaUtil.startingSubMultiple(lgNomLongs + 1, rf.lg(), ThetaUtil.MIN_LG_ARR_LONGS);
     hashTableThreshold_ = getHashTableThreshold(lgNomLongs, lgArrLongs_);
     curCount_ = 0;
-    thetaLong_ = (long)(p * LONG_MAX_VALUE_AS_DOUBLE);
+    thetaLong_ = ThetaUtil.startingThetaLong(p);
     empty_ = true; //other flags: reserved = readOnly = compact = ordered = false;
     cache_ = new long[1 << lgArrLongs_];
   }
@@ -199,7 +198,7 @@ class HeapQuickSelectSketch extends HeapUpdateSketch {
     hashTableThreshold_ = getHashTableThreshold(lgNomLongs_, lgArrLongs_);
     empty_ = true;
     curCount_ = 0;
-    thetaLong_ =  (long)(getP() * LONG_MAX_VALUE_AS_DOUBLE);
+    thetaLong_ = ThetaUtil.startingThetaLong(getP());
   }
 
   //restricted methods

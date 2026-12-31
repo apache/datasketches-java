@@ -37,6 +37,7 @@ import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.ResizeFactor;
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.thetacommon.HashOperations;
+import org.apache.datasketches.thetacommon.ThetaUtil;
 import org.apache.datasketches.tuple.SerializerDeserializer;
 import org.apache.datasketches.tuple.Util;
 
@@ -75,7 +76,7 @@ final class HeapArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesQuickSelec
     lgNomEntries_ = exactLog2OfLong(ceilingPowerOf2(nomEntries));
     lgResizeFactor_ = lgResizeFactor;
     samplingProbability_ = samplingProbability;
-    thetaLong_ = (long) (Long.MAX_VALUE * (double) samplingProbability);
+    thetaLong_ = ThetaUtil.startingThetaLong(samplingProbability);
     final int startingCapacity = Util.getStartingCapacity(nomEntries, lgResizeFactor);
     keys_ = new long[startingCapacity];
     values_ = new double[startingCapacity * numValues];
@@ -262,12 +263,15 @@ final class HeapArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesQuickSelec
 
   @Override
   public void reset() {
+    final int startingCapacity = Util.getStartingCapacity(1 << lgNomEntries_, lgResizeFactor_);
+    // allocate everything first, so that the sketch stays the same if this fails
+    final long[] keys = new long[startingCapacity];
+    final double[] values = new double[startingCapacity * numValues_];
+    keys_ = keys;
+    values_ = values;
     isEmpty_ = true;
     count_ = 0;
-    thetaLong_ = (long) (Long.MAX_VALUE * (double) samplingProbability_);
-    final int startingCapacity = Util.getStartingCapacity(1 << lgNomEntries_, lgResizeFactor_);
-    keys_ = new long[startingCapacity];
-    values_ = new double[startingCapacity * numValues_];
+    thetaLong_ = ThetaUtil.startingThetaLong(samplingProbability_);
     lgCurrentCapacity_ = Integer.numberOfTrailingZeros(startingCapacity);
     setRebuildThreshold();
   }
@@ -327,13 +331,18 @@ final class HeapArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesQuickSelec
   protected void rebuild(final int newCapacity) {
     final long[] oldKeys = keys_;
     final double[] oldValues = values_;
-    keys_ = new long[newCapacity];
-    values_ = new double[newCapacity * numValues_];
+    // allocate everything first, so that the sketch stays valid if this fails
+    final long[] newKeys = new long[newCapacity];
+    final double[] newValues = new double[newCapacity * numValues_];
+    final double[] entry = new double[numValues_];
+    keys_ = newKeys;
+    values_ = newValues;
     count_ = 0;
     lgCurrentCapacity_ = Integer.numberOfTrailingZeros(newCapacity);
     for (int i = 0; i < oldKeys.length; i++) {
       if ((oldKeys[i] != 0) && (oldKeys[i] < thetaLong_)) {
-        insert(oldKeys[i], Arrays.copyOfRange(oldValues, i * numValues_, (i + 1) * numValues_));
+        System.arraycopy(oldValues, i * numValues_, entry, 0, numValues_);
+        insert(oldKeys[i], entry);
       }
     }
     setRebuildThreshold();

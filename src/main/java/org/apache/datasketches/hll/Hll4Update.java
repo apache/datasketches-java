@@ -83,21 +83,22 @@ final class Hll4Update {
 
     } else { //rawStoredOldNibble < AUX_TOKEN
       actualOldValue = lbOnOldValue;
-      //We know that the array will be changed, but we haven't actually updated yet.
-      AbstractHllArray.hipAndKxQIncrementalUpdate(host, actualOldValue, newValue);
       shiftedNewValue = newValue - curMin;
       assert (shiftedNewValue >= 0);
 
       if (shiftedNewValue >= AUX_TOKEN) { //CASE 3: //892
-        host.putNibble(slotNo, AUX_TOKEN);
+        //The aux map can grow, so it is updated first. If that fails, the sketch stays the same.
         auxHashMap = host.getAuxHashMap();
         if (auxHashMap == null) {
           auxHashMap = host.getNewAuxHashMap();
           host.putAuxHashMap(auxHashMap, false);
         }
         auxHashMap.mustAdd(slotNo, newValue);
+        AbstractHllArray.hipAndKxQIncrementalUpdate(host, actualOldValue, newValue);
+        host.putNibble(slotNo, AUX_TOKEN);
       }
       else {                             // CASE 4: //897
+        AbstractHllArray.hipAndKxQIncrementalUpdate(host, actualOldValue, newValue);
         host.putNibble(slotNo, shiftedNewValue);
       }
     }

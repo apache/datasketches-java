@@ -127,10 +127,16 @@ class CouponList extends AbstractCoupons {
         couponIntArr[i] = coupon; //update
         couponCount++;
         if (couponCount >= len) { //array full
-          if (lgConfigK < 8) {
-            return promoteHeapListOrSetToHll(this); //oooFlag = false
+          try {
+            if (lgConfigK < 8) {
+              return promoteHeapListOrSetToHll(this); //oooFlag = false
+            }
+            return promoteHeapListToSet(this); //oooFlag = true
+          } catch (final OutOfMemoryError e) { //undo the update, a full list is not a valid state
+            couponIntArr[i] = EMPTY;
+            couponCount--;
+            throw e;
           }
-          return promoteHeapListToSet(this); //oooFlag = true
         }
         return this;
       }

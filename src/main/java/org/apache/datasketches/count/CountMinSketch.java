@@ -58,6 +58,9 @@ public class CountMinSketch {
   static final byte SERIAL_VERSION_1 = 1;
   static final byte SERIAL_VERSION_2 = 2;
 
+  //The product of numHashes and numBuckets must be less than 2^30.
+  private static final int MAX_NUM_BUCKETS = (1 << 30) - 1;
+
   private final byte serialVersion_;
   private final byte numHashes_;
   private final int numBuckets_;
@@ -318,7 +321,7 @@ public class CountMinSketch {
    * @return Suggested number of hash functions.
    */
   public static byte suggestNumHashes(final double confidence) {
-    if ((confidence < 0) || (confidence > 1)) {
+    if (!((confidence >= 0) && (confidence <= 1))) { //also true for NaN
       throw new SketchesException("Confidence must be between 0 and 1.0 (inclusive).");
     }
     final int value = (int) Math.ceil(Math.log(1.0 / (1.0 - confidence)));
@@ -327,14 +330,15 @@ public class CountMinSketch {
 
   /**
    * Suggests an appropriate number of buckets per hash function for a given relative error.
-   * @param relativeError The desired relative error.
+   * The result is at most 2<sup>30</sup> - 1, the largest number of buckets that a sketch can have.
+   * @param relativeError The desired relative error, at least 0.
    * @return Suggested number of buckets.
    */
   public static int suggestNumBuckets(final double relativeError) {
-    if (relativeError < 0.) {
+    if (!(relativeError >= 0.)) { //also true for NaN
       throw new SketchesException("Relative error must be at least 0.");
     }
-    return (int) Math.ceil(Math.exp(1.0) / relativeError);
+    return (int) Math.min(Math.ceil(Math.exp(1.0) / relativeError), MAX_NUM_BUCKETS);
   }
 
   /**

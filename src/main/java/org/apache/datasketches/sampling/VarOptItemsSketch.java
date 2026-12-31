@@ -510,17 +510,20 @@ public final class VarOptItemsSketch<T> {
     final int initialLgSize =
             SamplingUtil.startingSubMultiple(ceilingLgK, rf_.lg(), MIN_LG_ARR_ITEMS);
 
-    currItemsAlloc_ = SamplingUtil.getAdjustedSize(k_, 1 << initialLgSize);
-    if (currItemsAlloc_ == k_) {
-      ++currItemsAlloc_;
+    int itemsAlloc = SamplingUtil.getAdjustedSize(k_, 1 << initialLgSize);
+    if (itemsAlloc == k_) {
+      ++itemsAlloc;
     }
 
-    data_    = new ArrayList<>(currItemsAlloc_);
-    weights_ = new ArrayList<>(currItemsAlloc_);
-    if (marks_ != null) {
-      marks_ = new ArrayList<>(currItemsAlloc_);
-    }
+    // allocate everything first, so that the sketch stays the same if this fails
+    final ArrayList<T> data = new ArrayList<>(itemsAlloc);
+    final ArrayList<Double> weights = new ArrayList<>(itemsAlloc);
+    final ArrayList<Boolean> marks = (marks_ == null) ? null : new ArrayList<>(itemsAlloc);
 
+    currItemsAlloc_ = itemsAlloc;
+    data_ = data;
+    weights_ = weights;
+    marks_ = marks;
     n_ = 0;
     h_ = 0;
     m_ = 0;
@@ -887,6 +890,9 @@ public final class VarOptItemsSketch<T> {
       throw new SketchesArgumentException("Item weights must be strictly positive and finite number: "
               + weight + ", for item " + item.toString());
     }
+    if ((r_ == 0) && (h_ >= currItemsAlloc_)) {
+      growDataArrays(); // before any change, so that the sketch stays the same if this fails
+    }
     ++n_;
 
     if (r_ == 0) {
@@ -1037,10 +1043,6 @@ public final class VarOptItemsSketch<T> {
     assert r_ == 0;
     assert m_ == 0;
     assert h_ <= k_;
-
-    if (h_ >= currItemsAlloc_) {
-      growDataArrays();
-    }
 
     // store items as they come in, until full
     data_.add(h_, item);
@@ -1356,15 +1358,16 @@ public final class VarOptItemsSketch<T> {
    * the array items.
    */
   private void growDataArrays() {
-    currItemsAlloc_ = SamplingUtil.getAdjustedSize(k_, currItemsAlloc_ << rf_.lg());
-    if (currItemsAlloc_ == k_) {
-      ++currItemsAlloc_;
+    int itemsAlloc = SamplingUtil.getAdjustedSize(k_, currItemsAlloc_ << rf_.lg());
+    if (itemsAlloc == k_) {
+      ++itemsAlloc;
     }
 
-    data_.ensureCapacity(currItemsAlloc_);
-    weights_.ensureCapacity(currItemsAlloc_);
+    data_.ensureCapacity(itemsAlloc);
+    weights_.ensureCapacity(itemsAlloc);
     if (marks_ != null) {
-      marks_.ensureCapacity(currItemsAlloc_);
+      marks_.ensureCapacity(itemsAlloc);
     }
+    currItemsAlloc_ = itemsAlloc; // last, in case an allocation fails
   }
 }

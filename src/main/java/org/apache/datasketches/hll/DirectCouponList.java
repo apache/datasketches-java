@@ -19,6 +19,7 @@
 
 package org.apache.datasketches.hll;
 
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_INT_UNALIGNED;
 import static org.apache.datasketches.common.Util.clear;
 import static org.apache.datasketches.hll.HllUtil.EMPTY;
@@ -132,10 +133,17 @@ class DirectCouponList extends AbstractCoupons {
         insertListCount(wseg, ++couponCount);
         insertEmptyFlag(wseg, false); //only first time
         if (couponCount >= len) { //array full
-          if (lgConfigK < 8) {
-            return promoteListOrSetToHll(this);//oooFlag = false
+          try {
+            if (lgConfigK < 8) {
+              return promoteListOrSetToHll(this);//oooFlag = false
+            }
+            return promoteListToSet(this); //oooFlag = true
+          } catch (final OutOfMemoryError e) { //undo the update, a full list is not a valid state
+            insertInt(wseg, LIST_INT_ARR_START + (i << 2), EMPTY);
+            insertListCount(wseg, couponCount - 1);
+            insertEmptyFlag(wseg, couponCount == 1);
+            throw e;
           }
-          return promoteListToSet(this); //oooFlag = true
         }
         return this;
       }
@@ -255,28 +263,34 @@ class DirectCouponList extends AbstractCoupons {
     final int couponArrInts = 1 << src.getLgCouponArrInts();
     final int[] couponArr = new int[couponArrInts]; //buffer
     MemorySegment.copy(wseg, JAVA_INT_UNALIGNED, srcOffset, couponArr, 0, couponArrInts);
+    final byte[] image = wseg.asSlice(0, srcOffset + ((long) couponArrInts << 2)).toArray(JAVA_BYTE); //to undo the promotion
 
-    //rewrite the MemorySegment image as a SET:
-    insertPreInts(wseg, HASH_SET_PREINTS);
-    //SerVer, FamID, LgK  should be OK
-    insertLgArr(wseg, LG_INIT_SET_SIZE);
-    insertCurMin(wseg, 0); //was list count
-    insertCurMode(wseg, CurMode.SET);
-    //tgtHllType should already be ok
-    final int maxBytes = HllSketch.getMaxUpdatableSerializationBytes(lgConfigK, tgtHllType);
-    clear(wseg, LIST_INT_ARR_START, maxBytes - LIST_INT_ARR_START); //clear all past first 8
+    try {
+      //rewrite the MemorySegment image as a SET:
+      insertPreInts(wseg, HASH_SET_PREINTS);
+      //SerVer, FamID, LgK  should be OK
+      insertLgArr(wseg, LG_INIT_SET_SIZE);
+      insertCurMin(wseg, 0); //was list count
+      insertCurMode(wseg, CurMode.SET);
+      //tgtHllType should already be ok
+      final int maxBytes = HllSketch.getMaxUpdatableSerializationBytes(lgConfigK, tgtHllType);
+      clear(wseg, LIST_INT_ARR_START, maxBytes - LIST_INT_ARR_START); //clear all past first 8
 
-    //create the tgt
-    final DirectCouponHashSet dchSet = new DirectCouponHashSet(src.lgConfigK, src.tgtHllType, src.wseg);
+      //create the tgt
+      final DirectCouponHashSet dchSet = new DirectCouponHashSet(src.lgConfigK, src.tgtHllType, src.wseg);
 
-    //now reload the coupon data into the set
-    for (int i = 0; i < couponArrInts; i++) {
-      final int coupon = couponArr[i];
-      if (coupon != EMPTY) {
-        dchSet.couponUpdate(coupon);
+      //now reload the coupon data into the set
+      for (int i = 0; i < couponArrInts; i++) {
+        final int coupon = couponArr[i];
+        if (coupon != EMPTY) {
+          dchSet.couponUpdate(coupon);
+        }
       }
+      return dchSet;
+    } catch (final OutOfMemoryError e) { //restore the original image
+      MemorySegment.copy(image, 0, wseg, JAVA_BYTE, 0, image.length);
+      throw e;
     }
-    return dchSet;
   }
 
   static final DirectHllArray promoteListOrSetToHll(final DirectCouponList src) {
@@ -291,41 +305,47 @@ class DirectCouponList extends AbstractCoupons {
     final int couponArrInts = 1 << src.getLgCouponArrInts();
     final int[] couponArr = new int[couponArrInts]; //buffer
     MemorySegment.copy(wseg, JAVA_INT_UNALIGNED, srcSegDataStart, couponArr, 0, couponArrInts);
+    final byte[] image = wseg.asSlice(0, srcSegDataStart + ((long) couponArrInts << 2)).toArray(JAVA_BYTE); //to undo the promotion
 
-    //rewrite the MemorySegment image as an HLL
-    insertPreInts(wseg, HLL_PREINTS);
-    //SerVer, FamID, LgK should be OK
-    insertLgArr(wseg, 0); //no Aux possible yet
-    insertFlags(wseg, 0); //clear all flags
-    insertCurMin(wseg, 0);
-    insertCurMode(wseg, CurMode.HLL);
-    //tgtHllType should already be set
-    //we update HipAccum at the end
-    //clear KxQ0, KxQ1, NumAtCurMin, AuxCount, hllArray, auxArr
-    final int maxBytes = HllSketch.getMaxUpdatableSerializationBytes(lgConfigK, tgtHllType);
-    clear(wseg, LIST_INT_ARR_START, maxBytes - LIST_INT_ARR_START); //clear all past first 8
-    insertNumAtCurMin(wseg, 1 << lgConfigK); //set numAtCurMin
-    insertKxQ0(wseg, 1 << lgConfigK);
+    try {
+      //rewrite the MemorySegment image as an HLL
+      insertPreInts(wseg, HLL_PREINTS);
+      //SerVer, FamID, LgK should be OK
+      insertLgArr(wseg, 0); //no Aux possible yet
+      insertFlags(wseg, 0); //clear all flags
+      insertCurMin(wseg, 0);
+      insertCurMode(wseg, CurMode.HLL);
+      //tgtHllType should already be set
+      //we update HipAccum at the end
+      //clear KxQ0, KxQ1, NumAtCurMin, AuxCount, hllArray, auxArr
+      final int maxBytes = HllSketch.getMaxUpdatableSerializationBytes(lgConfigK, tgtHllType);
+      clear(wseg, LIST_INT_ARR_START, maxBytes - LIST_INT_ARR_START); //clear all past first 8
+      insertNumAtCurMin(wseg, 1 << lgConfigK); //set numAtCurMin
+      insertKxQ0(wseg, 1 << lgConfigK);
 
-    //choose the tgt
-    final DirectHllArray dirHllArr;
-    if (tgtHllType == TgtHllType.HLL_4) {
-      dirHllArr = new DirectHll4Array(lgConfigK, wseg);
-    } else if (tgtHllType == TgtHllType.HLL_6) {
-      dirHllArr = new DirectHll6Array(lgConfigK, wseg);
-    } else { //Hll_8
-      dirHllArr = new DirectHll8Array(lgConfigK, wseg);
-    }
-
-    //now load the coupon data into HLL
-    for (int i = 0; i < couponArrInts; i++) {
-      final int coupon = couponArr[i];
-      if (coupon != EMPTY) {
-        dirHllArr.couponUpdate(coupon);
+      //choose the tgt
+      final DirectHllArray dirHllArr;
+      if (tgtHllType == TgtHllType.HLL_4) {
+        dirHllArr = new DirectHll4Array(lgConfigK, wseg);
+      } else if (tgtHllType == TgtHllType.HLL_6) {
+        dirHllArr = new DirectHll6Array(lgConfigK, wseg);
+      } else { //Hll_8
+        dirHllArr = new DirectHll8Array(lgConfigK, wseg);
       }
+
+      //now load the coupon data into HLL
+      for (int i = 0; i < couponArrInts; i++) {
+        final int coupon = couponArr[i];
+        if (coupon != EMPTY) {
+          dirHllArr.couponUpdate(coupon);
+        }
+      }
+      dirHllArr.putHipAccum(est);
+      return dirHllArr;
+    } catch (final OutOfMemoryError e) { //restore the original image
+      MemorySegment.copy(image, 0, wseg, JAVA_BYTE, 0, image.length);
+      throw e;
     }
-    dirHllArr.putHipAccum(est);
-    return dirHllArr;
   }
 
 }

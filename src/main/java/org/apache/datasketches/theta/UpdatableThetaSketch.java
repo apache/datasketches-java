@@ -534,6 +534,9 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
     }
   }
 
+  //The largest power of 2 that is a valid Java array length.
+  private static final int MAX_ALPHA_LG_ARR_LONGS = 30;
+
   static void checkSegIntegrity(final MemorySegment srcSeg, final long expectedSeed, final int preambleLongs,
       final int lgNomLongs, final int lgArrLongs) {
 
@@ -557,7 +560,10 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
     Util.checkSeedHashes(seedHash, Util.computeSeedHash(expectedSeed));
 
     //Check lgNomLongs, lgArrLongs and curCount. The hash table grows to at most twice the nominal entries.
-    if ((lgNomLongs > ThetaUtil.MAX_LG_NOM_LONGS) || (lgArrLongs < 0) || (lgArrLongs > (lgNomLongs + 1))) {
+    //The exception is the Alpha sketch, where earlier versions could write a valid image with a larger table.
+    final boolean isAlpha = extractFamilyID(srcSeg) == Family.ALPHA.getID();
+    final int maxLgArrLongs = isAlpha ? MAX_ALPHA_LG_ARR_LONGS : lgNomLongs + 1;
+    if ((lgNomLongs > ThetaUtil.MAX_LG_NOM_LONGS) || (lgArrLongs < 0) || (lgArrLongs > maxLgArrLongs)) {
       throw new SketchesArgumentException("Possible corruption: lgNomLongs: " + lgNomLongs
           + ", lgArrLongs: " + lgArrLongs);
     }
@@ -577,12 +583,11 @@ public abstract class UpdatableThetaSketch extends ThetaSketch {
     //check Theta, p
     final float p = extractP(srcSeg);                                   //bytes 12-15
     final long thetaLong = checkThetaLong(extractThetaLong(srcSeg));    //bytes 16-23
-    final double theta = thetaLong / LONG_MAX_VALUE_AS_DOUBLE;
-    //if (lgArrLongs <= lgNomLongs) the sketch is still resizing, thus theta cannot be < p.
-    if (lgArrLongs <= lgNomLongs && theta < p ) {
+    //if (lgArrLongs <= lgNomLongs) the sketch is still resizing, thus theta cannot be less than its starting value.
+    if ((lgArrLongs <= lgNomLongs) && ((p > 1.0f) || (thetaLong < ThetaUtil.startingThetaLong(p)))) {
       throw new SketchesArgumentException(
         "Possible corruption: Theta cannot be < p and lgArrLongs <= lgNomLongs. "
-            + lgArrLongs + " <= " + lgNomLongs + ", Theta: " + theta + ", p: " + p);
+            + lgArrLongs + " <= " + lgNomLongs + ", Theta: " + (thetaLong / LONG_MAX_VALUE_AS_DOUBLE) + ", p: " + p);
     }
   }
 

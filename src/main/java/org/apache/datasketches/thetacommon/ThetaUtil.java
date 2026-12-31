@@ -62,6 +62,31 @@ public final class ThetaUtil {
   public static final int MIN_LG_ARR_LONGS = 5;
 
   /**
+   * Gets the starting <i>thetaLong</i> of an empty sketch with the given sampling probability.
+   * The conversion rounds down, and a small <i>p</i> would become zero, which is not a valid <i>thetaLong</i>.
+   * Therefore, the result is at least one, which is the smallest theta that a sketch can represent.
+   * @param p <a href="{@docRoot}/resources/dictionary.html#p">See Sampling Probability, <i>p</i></a>
+   * @return the starting <i>thetaLong</i>
+   */
+  public static long startingThetaLong(final float p) {
+    return Math.max(1L, (long) (p * Util.LONG_MAX_VALUE_AS_DOUBLE));
+  }
+
+  /**
+   * Checks that the given <i>thetaLong</i>, which was read from an image, is greater than zero.
+   * @param thetaLong the given <i>thetaLong</i>
+   * @return the given <i>thetaLong</i>
+   * @throws SketchesArgumentException if <i>thetaLong</i> is not greater than zero
+   */
+  public static long checkThetaLong(final long thetaLong) {
+    if (thetaLong <= 0) {
+      throw new SketchesArgumentException("Possible corruption: theta must be greater than 0, thetaLong: "
+          + thetaLong);
+    }
+    return thetaLong;
+  }
+
+  /**
    * Gets the smallest allowed exponent of 2 that it is a sub-multiple of the target by zero,
    * one or more resize factors.
    *

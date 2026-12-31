@@ -138,10 +138,6 @@ final class HeapArrayOfDoublesCompactSketch extends ArrayOfDoublesCompactSketch 
       throw new SketchesArgumentException("Possible corruption: an image marked empty has entries");
     }
     thetaLong_ = seg.get(JAVA_LONG_UNALIGNED, THETA_LONG);
-    if (thetaLong_ <= 0) {
-      throw new SketchesArgumentException("Possible corruption: theta must be greater than 0, thetaLong: "
-          + thetaLong_);
-    }
     if (hasEntries) {
       final int count = seg.get(JAVA_INT_UNALIGNED, RETAINED_ENTRIES_INT);
       keys_ = new long[count];

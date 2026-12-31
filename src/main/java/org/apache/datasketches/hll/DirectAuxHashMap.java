@@ -129,7 +129,13 @@ final class DirectAuxHashMap implements AuxHashMap {
     insertAuxCount(host.wseg, ++auxCount);
     final int lgAuxArrInts = extractLgArr(host.seg);
     if ((RESIZE_DENOM * auxCount) > (RESIZE_NUMER * (1 << lgAuxArrInts))) {
-      grow(host, lgAuxArrInts);
+      try {
+        grow(host, lgAuxArrInts);
+      } catch (final OutOfMemoryError e) { //undo the update
+        host.wseg.set(JAVA_INT_UNALIGNED, host.auxStart + (~index << 2), EMPTY);
+        insertAuxCount(host.wseg, auxCount - 1);
+        throw e;
+      }
     }
   }
 
@@ -163,7 +169,7 @@ final class DirectAuxHashMap implements AuxHashMap {
   //If the probe comes back to original index, throws an exception.
   private static int find(final DirectHllArray host, final int slotNo) {
     final int lgAuxArrInts = extractLgArr(host.seg);
-    assert lgAuxArrInts < host.lgConfigK : lgAuxArrInts;
+    assert lgAuxArrInts <= (host.lgConfigK + 1) : lgAuxArrInts;
     final int auxInts = 1 << lgAuxArrInts;
     final int auxArrMask = auxInts - 1;
     final int configKmask = (1 << host.lgConfigK) - 1;
@@ -189,19 +195,21 @@ final class DirectAuxHashMap implements AuxHashMap {
     final int[] oldIntArray = new int[oldAuxArrInts]; //buffer old aux data
     MemorySegment.copy(host.wseg, JAVA_INT_UNALIGNED, host.auxStart, oldIntArray, 0, oldAuxArrInts);
 
-    insertLgArr(host.wseg, oldLgAuxArrInts + 1); //update LgArr field
-
     final long newAuxBytes = oldAuxArrInts << 3;
     final long requestBytes = host.auxStart + newAuxBytes;
     final long oldCapBytes = host.wseg.byteSize();
 
+    MemorySegment tgtWseg = host.wseg;
     if (requestBytes > oldCapBytes) {
-      final MemorySegment newWseg = MemorySegment.ofArray(new byte[(int)requestBytes]);
-      MemorySegment.copy(host.wseg, 0, newWseg, 0, host.auxStart);
-
-      clear(newWseg, host.auxStart, newAuxBytes); //clear space for new aux data
-      host.updateMemorySegment(newWseg);
+      tgtWseg = MemorySegment.ofArray(new byte[(int)requestBytes]);
+      MemorySegment.copy(host.wseg, 0, tgtWseg, 0, host.auxStart);
     }
+    final MemorySegment tgtAuxSeg = tgtWseg.asSlice(host.auxStart, newAuxBytes);
+
+    //All allocations are done, so the image can be changed.
+    host.updateMemorySegment(tgtWseg);
+    insertLgArr(host.wseg, oldLgAuxArrInts + 1); //update LgArr field
+    tgtAuxSeg.fill((byte) 0); //clear the old aux data and the space for the new aux data
     //rehash into larger aux array
     final int configKmask = (1 << host.lgConfigK) - 1;
 

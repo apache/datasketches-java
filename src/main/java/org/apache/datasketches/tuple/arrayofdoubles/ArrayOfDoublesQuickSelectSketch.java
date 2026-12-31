@@ -21,6 +21,7 @@ package org.apache.datasketches.tuple.arrayofdoubles;
 
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_INT_UNALIGNED;
+import static java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED;
 import static org.apache.datasketches.common.Util.ceilingPowerOf2;
 import static org.apache.datasketches.common.Util.checkBounds;
 
@@ -61,7 +62,7 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
    * Checks that the given image holds the whole hash table it declares, and that its counts are valid,
    * before anything is allocated or read from it. The serialized form always includes the whole table.
    * @param seg the serialized QuickSelect sketch
-   * @throws SketchesArgumentException if the image is too small or its counts are invalid
+   * @throws SketchesArgumentException if the image is too small, or its counts or theta are invalid
    */
   static void checkQuickSelectImage(final MemorySegment seg) {
     checkBounds(0, ENTRIES_START, seg.byteSize());
@@ -81,6 +82,7 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
     }
     checkBounds(ENTRIES_START, capacity * (SIZE_OF_KEY_BYTES + ((long) SIZE_OF_VALUE_BYTES * numValues)),
         seg.byteSize());
+    ThetaUtil.checkThetaLong(seg.get(JAVA_LONG_UNALIGNED, THETA_LONG));
   }
 
   // these can be derived from other things, but are kept here for performance
@@ -120,8 +122,7 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
   @Override
   public void trim() {
     if (getRetainedEntries() > getNominalEntries()) {
-      setThetaLong(getNewThetaLong());
-      rebuild();
+      rebuildWithNewTheta();
     }
   }
 
@@ -169,8 +170,7 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
   void rebuildIfNeeded() {
     if (getRetainedEntries() <= rebuildThreshold_) { return; }
     if (getCurrentCapacity() > getNominalEntries()) {
-      setThetaLong(getNewThetaLong());
-      rebuild();
+      rebuildWithNewTheta();
     } else {
       rebuild(getCurrentCapacity() * getResizeFactor().getValue());
     }
@@ -178,6 +178,17 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
 
   void rebuild() {
     rebuild(getCurrentCapacity());
+  }
+
+  private void rebuildWithNewTheta() {
+    final long oldThetaLong = thetaLong_;
+    setThetaLong(getNewThetaLong());
+    try {
+      rebuild();
+    } catch (final OutOfMemoryError e) { // the entries are unchanged, so they need the old theta
+      setThetaLong(oldThetaLong);
+      throw e;
+    }
   }
 
   void insert(final long key, final double[] values) {

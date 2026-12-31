@@ -93,6 +93,55 @@ public class DirectAuxHashMapTest {
   }
 
   @Test
+  public void checkGrowInsideLargerSegment() {
+    for (final int lgK : new int[] {4, 8, 12}) {
+      final int minBytes = HllSketch.getMaxUpdatableSerializationBytes(lgK, TgtHllType.HLL_4);
+      final MemorySegment wseg = MemorySegment.ofArray(new byte[16 * minBytes]);
+      wseg.fill((byte) 0x5A); //the space after the initial aux array is not zero
+      final HllSketch dirSk = new HllSketch(lgK, TgtHllType.HLL_4, wseg);
+      final HllSketch heapSk = new HllSketch(lgK, TgtHllType.HLL_4);
+      final int k = 1 << lgK;
+      for (int i = 0; i < k; i++) {
+        dirSk.update(i);
+        heapSk.update(i);
+      }
+      for (int i = 0; i < (k / 4); i++) { //mock extreme values, the aux array must grow
+        final int coupon = HllUtil.pair(i, 20 + (i % 10));
+        dirSk.couponUpdate(coupon);
+        heapSk.couponUpdate(coupon);
+      }
+      final AuxHashMap dirAux = ((AbstractHllArray) dirSk.hllSketchImpl).getAuxHashMap();
+      assertTrue(dirAux.getLgAuxArrInts() > LG_AUX_ARR_INTS[lgK]);
+      assertEquals(dirAux.getAuxCount(), k / 4);
+      assertTrue(dirSk.isSameResource(wseg)); //there was enough space
+      assertEquals(dirSk.toUpdatableByteArray(), heapSk.toUpdatableByteArray());
+      assertEquals(HllSketch.wrap(wseg).getEstimate(), heapSk.getEstimate());
+    }
+  }
+
+  @Test
+  public void checkSetGrowthInsideLargerSegment() {
+    final int lgK = 10;
+    for (final TgtHllType type : TgtHllType.values()) {
+      final HllSketch heapSk = new HllSketch(lgK, type);
+      for (int i = 0; i < 20; i++) { heapSk.update(i); }
+      assertEquals(heapSk.getCurMode(), CurMode.SET);
+      final byte[] image = heapSk.toUpdatableByteArray();
+      final MemorySegment wseg =
+          MemorySegment.ofArray(new byte[2 * HllSketch.getMaxUpdatableSerializationBytes(lgK, type)]);
+      wseg.fill((byte) 0x5A); //the space after the image is not zero
+      MemorySegment.copy(MemorySegment.ofArray(image), 0, wseg, 0, image.length);
+      final HllSketch dirSk = HllSketch.writableWrap(wseg);
+      for (int i = 20; i < 2000; i++) { //the set grows, then becomes an HLL array
+        dirSk.update(i);
+        heapSk.update(i);
+        assertEquals(dirSk.getEstimate(), heapSk.getEstimate());
+      }
+      assertEquals(dirSk.getCurMode(), CurMode.HLL);
+    }
+  }
+
+  @Test
   public void checkDiffToByteArr() {
     final int lgK = 12; //this combination should create an Aux with ~18 exceptions
     final int lgU = 19;

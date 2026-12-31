@@ -338,8 +338,9 @@ public final class ReservoirLongsSketch {
     final int initialLgSize =
             SamplingUtil.startingSubMultiple(ceilingLgK, rf_.lg(), MIN_LG_ARR_LONGS);
 
-    currItemsAlloc_ = SamplingUtil.getAdjustedSize(reservoirSize_, 1 << initialLgSize);
-    data_ = new long[currItemsAlloc_];
+    final int itemsAlloc = SamplingUtil.getAdjustedSize(reservoirSize_, 1 << initialLgSize);
+    data_ = new long[itemsAlloc];
+    currItemsAlloc_ = itemsAlloc; // after the allocation, in case it fails
     itemsSeen_ = 0;
   }
 
@@ -560,7 +561,8 @@ public final class ReservoirLongsSketch {
    * Increases allocated sampling size by (adjusted) ResizeFactor and copies items from old sampling.
    */
   private void growReservoir() {
-    currItemsAlloc_ = SamplingUtil.getAdjustedSize(reservoirSize_, currItemsAlloc_ * rf_.getValue());
-    data_ = java.util.Arrays.copyOf(data_, currItemsAlloc_);
+    final int itemsAlloc = SamplingUtil.getAdjustedSize(reservoirSize_, currItemsAlloc_ * rf_.getValue());
+    data_ = java.util.Arrays.copyOf(data_, itemsAlloc);
+    currItemsAlloc_ = itemsAlloc; // last, in case the allocation fails
   }
 }

@@ -23,7 +23,6 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_FLOAT_UNALIGNED;
 import static java.lang.foreign.ValueLayout.JAVA_INT_UNALIGNED;
 import static java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED;
-import static org.apache.datasketches.common.Util.LONG_MAX_VALUE_AS_DOUBLE;
 import static org.apache.datasketches.theta.PreambleUtil.EMPTY_FLAG_MASK;
 import static org.apache.datasketches.theta.PreambleUtil.FLAGS_BYTE;
 import static org.apache.datasketches.theta.PreambleUtil.PREAMBLE_LONGS_BYTE;
@@ -150,7 +149,7 @@ class DirectQuickSelectSketch extends DirectQuickSelectSketchR {
     insertSeedHash(dstSeg, Util.computeSeedHash(seed));    //bytes 6,7
     insertCurCount(dstSeg, 0);                             //bytes 8-11
     insertP(dstSeg, p);                                    //bytes 12-15
-    final long thetaLong = (long)(p * LONG_MAX_VALUE_AS_DOUBLE);
+    final long thetaLong = ThetaUtil.startingThetaLong(p);
     insertThetaLong(dstSeg, thetaLong);                    //bytes 16-23
     //@formatter:on
 
@@ -240,7 +239,7 @@ class DirectQuickSelectSketch extends DirectQuickSelectSketchR {
     wseg_.set(JAVA_BYTE, FLAGS_BYTE, (byte) EMPTY_FLAG_MASK);
     wseg_.set(JAVA_INT_UNALIGNED, RETAINED_ENTRIES_INT, 0);
     final float p = wseg_.get(JAVA_FLOAT_UNALIGNED, P_FLOAT);
-    final long thetaLong = (long) (p * LONG_MAX_VALUE_AS_DOUBLE);
+    final long thetaLong = ThetaUtil.startingThetaLong(p);
     wseg_.set(JAVA_LONG_UNALIGNED, THETA_LONG, thetaLong);
   }
 

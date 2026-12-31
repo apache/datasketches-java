@@ -33,6 +33,7 @@ import org.apache.datasketches.common.Family;
 import org.apache.datasketches.common.ResizeFactor;
 import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.common.Util;
+import org.apache.datasketches.thetacommon.ThetaUtil;
 
 //@formatter:off
 
@@ -552,11 +553,7 @@ final class PreambleUtil {
    * @throws SketchesArgumentException if thetaLong is zero or negative
    */
   static long checkThetaLong(final long thetaLong) {
-    if (thetaLong <= 0) {
-      throw new SketchesArgumentException("Possible corruption: theta must be greater than 0, thetaLong: "
-          + thetaLong);
-    }
-    return thetaLong;
+    return ThetaUtil.checkThetaLong(thetaLong);
   }
 
   /**

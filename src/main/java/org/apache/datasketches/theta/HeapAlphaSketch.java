@@ -98,7 +98,7 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
 
     final double nomLongs = (1L << lgNomLongs);
     final double alpha = nomLongs / (nomLongs + 1.0);
-    final long split1 = (long) (((p * (alpha + 1.0)) / 2.0) * LONG_MAX_VALUE_AS_DOUBLE);
+    final long split1 = computeSplit1(p, alpha);
 
     final HeapAlphaSketch has = new HeapAlphaSketch(lgNomLongs, seed, p, rf, alpha, split1);
 
@@ -106,7 +106,7 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
     has.lgArrLongs_ = lgArrLongs;
     has.hashTableThreshold_ = setHashTableThreshold(lgNomLongs, lgArrLongs);
     has.curCount_ = 0;
-    has.thetaLong_ = (long)(p * LONG_MAX_VALUE_AS_DOUBLE);
+    has.thetaLong_ = ThetaUtil.startingThetaLong(p);
     has.empty_ = true; //other flags: reserved = readOnly = compact = ordered = false;
     has.cache_ = new long[1 << lgArrLongs];
     return has;
@@ -147,7 +147,7 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
 
     final double nomLongs = (1L << lgNomLongs);
     final double alpha = nomLongs / (nomLongs + 1.0);
-    final long split1 = (long) (((p * (alpha + 1.0)) / 2.0) * LONG_MAX_VALUE_AS_DOUBLE);
+    final long split1 = computeSplit1(p, alpha);
 
     if (isResizeFactorIncorrect(srcSeg, lgNomLongs, lgArrLongs)) {
       segRF = ResizeFactor.X2; //X2 always works.
@@ -193,7 +193,7 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
       final int validCount = getRetainedEntries(true);
       if (validCount > 0) {
         final double est = getEstimate();
-        final double var = getVariance(1 << lgNomLongs_, getP(), alpha_, getTheta(), validCount);
+        final double var = getVariance(1 << lgNomLongs_, startingTheta(getP()), alpha_, getTheta(), validCount);
         lb = est - (numStdDev * sqrt(var));
         lb = max(lb, 0.0);
       }
@@ -229,7 +229,7 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
     }
     if (isEstimationMode()) {
       final double var =
-          getVariance(1 << lgNomLongs_, getP(), alpha_, getTheta(), getRetainedEntries(true));
+          getVariance(1 << lgNomLongs_, startingTheta(getP()), alpha_, getTheta(), getRetainedEntries(true));
       return getEstimate() + (numStdDev * sqrt(var));
     }
     return curCount_;
@@ -266,7 +266,8 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
   @Override
   public UpdatableThetaSketch rebuild() {
     if (isDirty()) {
-      rebuildDirty();
+      //The table is not out of space, so it must not grow, even if there are no dirty values to remove.
+      forceRebuildDirtyCache();
     }
     return this;
   }
@@ -287,7 +288,7 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
     hashTableThreshold_ = setHashTableThreshold(lgNomLongs_, lgArrLongs_);
     empty_ = true;
     curCount_ = 0;
-    thetaLong_ =  (long)(getP() * LONG_MAX_VALUE_AS_DOUBLE);
+    thetaLong_ = ThetaUtil.startingThetaLong(getP());
     dirty_ = false;
   }
 
@@ -446,7 +447,7 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
 
   //At tgt size or greater
   //Checks for rare lockup condition
-  // Used by hashUpdate(), rebuild()
+  // Used by enhancedHashInsert(), hashUpdate()
   private void rebuildDirty() {
     final int curCountBefore = curCount_;
     forceRebuildDirtyCache(); //changes curCount_ only
@@ -548,6 +549,16 @@ final class HeapAlphaSketch extends HeapUpdateSketch {
     }
     final double term4 = (1 - theta) / (theta * theta);
     return result + term4;
+  }
+
+  //The starting theta of a sketch, which is p unless p is very small. See ThetaUtil.startingThetaLong.
+  private static double startingTheta(final float p) {
+    return ThetaUtil.startingThetaLong(p) / LONG_MAX_VALUE_AS_DOUBLE;
+  }
+
+  //This is always less than the starting thetaLong, because alpha < 1.
+  private static long computeSplit1(final float p, final double alpha) {
+    return (long) (((startingTheta(p) * (alpha + 1.0)) / 2.0) * LONG_MAX_VALUE_AS_DOUBLE);
   }
 
   /**

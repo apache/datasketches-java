@@ -81,9 +81,15 @@ final class DirectCouponHashSet extends DirectCouponList {
     }
     insertInt(wseg, HASH_SET_INT_ARR_START + (~index << 2), coupon);
     insertHashSetCount(wseg, getCouponCount() + 1);
-    final boolean promote = checkGrowOrPromote();
-    if (!promote) { return this; }
-    return promoteListOrSetToHll(this);
+    try {
+      final boolean promote = checkGrowOrPromote();
+      if (!promote) { return this; }
+      return promoteListOrSetToHll(this);
+    } catch (final OutOfMemoryError e) { //undo the update, otherwise the table would be too full
+      insertInt(wseg, HASH_SET_INT_ARR_START + (~index << 2), EMPTY);
+      insertHashSetCount(wseg, getCouponCount() - 1);
+      throw e;
+    }
   }
 
   @Override
@@ -102,13 +108,13 @@ final class DirectCouponHashSet extends DirectCouponList {
   }
 
   private boolean checkGrowOrPromote() {
-    int lgCouponArrInts = getLgCouponArrInts();
+    final int lgCouponArrInts = getLgCouponArrInts();
     if ((RESIZE_DENOM * getCouponCount()) > (RESIZE_NUMER * (1 << lgCouponArrInts))) {
       if (lgCouponArrInts == (getLgConfigK() - 3)) {
         return true; // promote
       }
-      insertLgArr(wseg, ++lgCouponArrInts);
-      growHashSet(wseg, lgCouponArrInts);
+      growHashSet(wseg, lgCouponArrInts + 1);
+      insertLgArr(wseg, lgCouponArrInts + 1); //after the allocation, in case it fails
     }
     return false;
   }

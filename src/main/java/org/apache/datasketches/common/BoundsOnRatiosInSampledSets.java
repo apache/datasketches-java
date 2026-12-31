@@ -122,7 +122,7 @@ public final class BoundsOnRatiosInSampledSets {
       throw new SketchesArgumentException(
           "a must be >= b and neither a nor b can be < 0: a = " + a + ", b = " + b);
     }
-    if ((f > 1.0) || (f <= 0.0)) {
+    if (!((f <= 1.0) && (f > 0.0))) { //also true for NaN
       throw new SketchesArgumentException("Required: ((f <= 1.0) && (f > 0.0)): " + f);
     }
   }
