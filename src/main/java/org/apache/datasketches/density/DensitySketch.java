@@ -50,6 +50,11 @@ import org.apache.datasketches.common.SketchesStateException;
  * <a href="https://proceedings.mlr.press/v99/karnin19a/karnin19a.pdf">
  * "Discrepancy, Coresets, and Sketches in Machine Learning"</a>.</p>
  *
+ * <p>The <a href="https://github.com/edoliberty/streaming-quantiles/blob/f688c8161a25582457b0a09deb4630a81406293b/gde_example_usage.ipynb">
+ * usage example by Edo Liberty</a> shows with two plots what this sketch does, compared to the exact density and to a
+ * uniform random sample of the same size. It uses his Python code. The test <i>DensityUsageExampleTest</i> does the same
+ * with this sketch, and can print the data for the plots.</p>
+ *
  * <p>The kernel should match the scale of the data. The default Gaussian kernel, <i>exp(-d^2)</i>, is close to zero if
  * the distance <i>d</i> between two points is more than about 3. If most points are farther apart than that, the sketch
  * is not much better than a random sample of the same size, and its estimates vary more. In that case, scale the points
