@@ -567,15 +567,22 @@ class QuickSelectSketch<S extends Summary> extends TupleSketch<S> {
   // not sufficient by itself without keeping track of theta of another sketch
   @SuppressWarnings("unchecked")
   void merge(final long hash, final S summary, final SummarySetOperations<S> summarySetOps) {
+    final boolean wasEmpty = empty_;
     empty_ = false;
     if ((hash > 0) && (hash < thetaLong_)) {
       final int index = findOrInsert(hash);
-      if (index < 0) {
-        insertSummary(~index, (S)summary.copy()); //did not find, so insert
-      } else {
+      if (index >= 0) {
         insertSummary(index, summarySetOps.union(summaryTable_[index], (S) summary.copy()));
+        return;
       }
-      rebuildIfNeeded();
+      try {
+        insertSummary(~index, (S)summary.copy()); //did not find, so insert
+        rebuildIfNeeded();
+      } catch (final OutOfMemoryError e) { //undo the insert
+        removeLastInserted(~index);
+        empty_ = wasEmpty;
+        throw e;
+      }
     }
   }
 
@@ -597,6 +604,13 @@ class QuickSelectSketch<S extends Summary> extends TupleSketch<S> {
       retEntries_++;
     }
     return index;
+  }
+
+  // Undoes findOrInsert(). Only valid for the hash that was inserted last.
+  void removeLastInserted(final int index) {
+    hashTable_[index] = 0;
+    if (summaryTable_ != null) { summaryTable_[index] = null; }
+    retEntries_--;
   }
 
   boolean rebuildIfNeeded() {

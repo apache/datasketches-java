@@ -268,8 +268,10 @@ class DirectQuickSelectSketch extends DirectQuickSelectSketchR {
     final int curCount = getRetainedEntries(true) + 1;
     wseg_.set(JAVA_INT_UNALIGNED, RETAINED_ENTRIES_INT, curCount); //update curCount
 
-    if (isOutOfSpace(curCount)) { //we need to do something, we are out of space
+    if (!isOutOfSpace(curCount)) { return InsertedCountIncremented; }
 
+    //we need to do something, we are out of space
+    try {
       if (lgArrLongs > lgNomLongs) { //at full size, rebuild, assumes no dirty values, changes thetaLong, curCount_
         assert lgArrLongs == lgNomLongs + 1 : "lgArr: " + lgArrLongs + ", lgNom: " + lgNomLongs;
         //rebuild, refresh curCount based on # values in the hashtable.
@@ -306,8 +308,11 @@ class DirectQuickSelectSketch extends DirectQuickSelectSketchR {
           return InsertedCountIncrementedResized;
         } //end of request new segment & resize
       } //end of resize
-    } //end of isOutOfSpace
-    return InsertedCountIncremented;
+    } catch (final OutOfMemoryError e) { //undo the update, otherwise the table would be too full
+      wseg_.set(JAVA_LONG_UNALIGNED, (preambleLongs + (long) ~index) << 3, 0L);
+      wseg_.set(JAVA_INT_UNALIGNED, RETAINED_ENTRIES_INT, curCount - 1);
+      throw e;
+    }
   }
 
   @Override

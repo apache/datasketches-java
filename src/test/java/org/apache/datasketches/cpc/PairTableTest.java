@@ -21,6 +21,9 @@ package org.apache.datasketches.cpc;
 
 import static org.apache.datasketches.cpc.PairTable.introspectiveInsertionSort;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertSame;
+import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.fail;
 
 import java.util.Random;
@@ -33,6 +36,38 @@ import org.testng.annotations.Test;
  */
 public class PairTableTest {
   Random rand = new Random();
+
+  @Test
+  public void checkDeleteOnlyAndInsertOnly() {
+    final PairTable table = new PairTable(2, 16);
+    for (int i = 0; i < 100; i++) { assertTrue(PairTable.maybeInsert(table, i * 7)); }
+    final PairTable expected = table.copy();
+    final int lgSizeInts = table.getLgSizeInts();
+    for (int i = 0; i < 100; i++) { assertTrue(PairTable.deleteOnly(table, i * 7)); }
+    assertFalse(PairTable.deleteOnly(table, 7));
+    assertEquals(table.getNumPairs(), 0);
+    assertEquals(table.getLgSizeInts(), lgSizeInts);
+    for (int i = 0; i < 100; i++) { PairTable.insertOnly(table, i * 7); }
+    assertTrue(PairTable.equals(table, expected));
+    assertEquals(table.getLgSizeInts(), lgSizeInts);
+  }
+
+  @Test
+  public void checkClearAndReserve() {
+    for (int numPairs = 0; numPairs <= 200; numPairs++) {
+      //a table that grows by itself
+      final PairTable expected = new PairTable(4, 16);
+      for (int i = 0; i < numPairs; i++) { PairTable.maybeInsert(expected, i * 7); }
+      final PairTable table = new PairTable(4, 16);
+      PairTable.maybeInsert(table, 1);
+      table.clearAndReserve(numPairs);
+      assertEquals(table.getNumPairs(), 0);
+      assertEquals(table.getLgSizeInts(), expected.getLgSizeInts());
+      final int[] slotsArr = table.getSlotsArr();
+      for (int i = 0; i < numPairs; i++) { assertTrue(PairTable.maybeInsert(table, i * 7)); }
+      assertSame(table.getSlotsArr(), slotsArr); //no growth
+    }
+  }
 
   @Test
   public void checkSort() {

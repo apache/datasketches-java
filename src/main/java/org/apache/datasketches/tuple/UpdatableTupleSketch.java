@@ -233,15 +233,24 @@ public class UpdatableTupleSketch<U, S extends UpdatableSummary<U>> extends Quic
   }
 
   void insertOrIgnore(final long hash, final U value) {
+    final boolean wasEmpty = isEmpty();
     setEmpty(false);
     if (hash >= getThetaLong()) { return; }
-    int index = findOrInsert(hash);
-    if (index < 0) {
-      index = ~index;
-      insertSummary(index, getSummaryFactory().newSummary());
+    final int index = findOrInsert(hash);
+    if (index >= 0) {
+      summaryTable_[index].update(value);
+      return;
     }
-    summaryTable_[index].update(value);
-    rebuildIfNeeded();
+    try {
+      final S summary = getSummaryFactory().newSummary();
+      summary.update(value);
+      insertSummary(~index, summary);
+      rebuildIfNeeded();
+    } catch (final OutOfMemoryError e) { // undo, otherwise a retry would add the value again
+      removeLastInserted(~index);
+      setEmpty(wasEmpty);
+      throw e;
+    }
   }
 
 }

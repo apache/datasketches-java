@@ -260,6 +260,21 @@ public class CpcUnion {
     }
   }
 
+  // If the accumulator has graduated beyond sparse, switch the union to a bitMatrix.
+  // Normally this is done at the end of a merge. If that merge could not allocate memory, it is done before the
+  // next use of the union.
+  private static void switchToBitMatrixIfNeeded(final CpcUnion union) {
+    if ((union.accumulator != null) && (union.accumulator.getFlavor().ordinal() > 1)) { switchToBitMatrix(union); }
+  }
+
+  // Switches the union from an accumulator to a bitMatrix, if it does not have one already.
+  private static void switchToBitMatrix(final CpcUnion union) {
+    if (union.accumulator != null) {
+      union.bitMatrix = CpcUtil.bitMatrixOfSketch(union.accumulator); // first, in case the allocation fails
+      union.accumulator = null;
+    }
+  }
+
   private static void reduceUnionK(final CpcUnion union, final int newLgK) {
     assert (newLgK < union.lgK);
 
@@ -294,8 +309,8 @@ public class CpcUnion {
       }
 
       // the new sketch has graduated beyond sparse, so convert to bitMatrix
+      union.bitMatrix = CpcUtil.bitMatrixOfSketch(newSketch); // first, in case the allocation fails
       union.accumulator = null;
-      union.bitMatrix = CpcUtil.bitMatrixOfSketch(newSketch);
       union.lgK = newLgK;
     }
   }
@@ -312,37 +327,35 @@ public class CpcUnion {
 
     if (source.lgK < union.lgK) { reduceUnionK(union, source.lgK); }
 
-    // if source is past SPARSE mode, make sure that union is a bitMatrix.
-    if ((source.getFlavor().ordinal() > 1) && (union.accumulator != null)) {
-      union.bitMatrix = CpcUtil.bitMatrixOfSketch(union.accumulator);
-      union.accumulator = null;
-    }
-
     //The source's coupons can be decoded straight into the union's bitMatrix, which avoids
     //building an intermediate sketch only to walk it once. Flavors that cannot be decoded that
     //way leave the switch without having touched the bitMatrix, and go through a sketch below.
-    if (union.bitMatrix != null) {
-      final int numPairs = source.numCsv;
-      switch (source.getFlavor()) {
-        case SPARSE :   //pairs are the whole sketch
-        case HYBRID : { //the window sits at column offset 0, so the pairs need no shift
-          orPairsIntoMatrix(union.bitMatrix, union.lgK,
-              CpcCompression.uncompressTheSurprisingValues(source), numPairs, 0);
-          return;
-        }
-        case PINNED : { //window at column offset 0, pairs shifted up 8 by the compressor
-          orWindowIntoMatrix(union.bitMatrix, union.lgK,
-              CpcCompression.uncompressTheWindow(source), 0, source.lgK);
-          if (numPairs > 0) {
-            orPairsIntoMatrix(union.bitMatrix, union.lgK,
-                CpcCompression.uncompressTheSurprisingValues(source), numPairs, 8);
-          }
-          return;
-        }
-        //Sliding inverts its logic, so a coupon can be signalled by the ABSENCE of a pair.
-        //EMPTY cannot arrive here, having returned above.
-        default : break;
+    //The source is decoded before the union changes, in case an allocation fails.
+    final int numPairs = source.numCsv;
+    switch (source.getFlavor()) {
+      case SPARSE : { //pairs are the whole sketch
+        if (union.bitMatrix == null) { break; }
+        orPairsIntoMatrix(union.bitMatrix, union.lgK,
+            CpcCompression.uncompressTheSurprisingValues(source), numPairs, 0);
+        return;
       }
+      case HYBRID : { //the window sits at column offset 0, so the pairs need no shift
+        final int[] pairs = CpcCompression.uncompressTheSurprisingValues(source);
+        switchToBitMatrix(union);
+        orPairsIntoMatrix(union.bitMatrix, union.lgK, pairs, numPairs, 0);
+        return;
+      }
+      case PINNED : { //window at column offset 0, pairs shifted up 8 by the compressor
+        final byte[] window = CpcCompression.uncompressTheWindow(source);
+        final int[] pairs = (numPairs > 0) ? CpcCompression.uncompressTheSurprisingValues(source) : null;
+        switchToBitMatrix(union);
+        orWindowIntoMatrix(union.bitMatrix, union.lgK, window, 0, source.lgK);
+        if (numPairs > 0) { orPairsIntoMatrix(union.bitMatrix, union.lgK, pairs, numPairs, 8); }
+        return;
+      }
+      //Sliding inverts its logic, so a coupon can be signalled by the ABSENCE of a pair.
+      //EMPTY cannot arrive here, having returned above.
+      default : break;
     }
     mergeInto(union, CpcSketch.uncompress(source, union.seed));
   }
@@ -362,10 +375,10 @@ public class CpcUnion {
     if (source.lgK < union.lgK) { reduceUnionK(union, source.lgK); }
 
     // if source is past SPARSE mode, make sure that union is a bitMatrix.
-    if ((sourceFlavorOrd > 1) && (union.accumulator != null)) {
-      union.bitMatrix = CpcUtil.bitMatrixOfSketch(union.accumulator);
-      union.accumulator = null;
-    }
+    // SLIDING mode involves inverted logic, so we can't just walk the source sketch. Instead, we convert it to a
+    // bitMatrix that can be OR'ed into the union. This is done before the union changes, in case an allocation fails.
+    final long[] sourceMatrix = (source.getFlavor() == Flavor.SLIDING) ? CpcUtil.bitMatrixOfSketch(source) : null;
+    if (sourceFlavorOrd > 1) { switchToBitMatrix(union); }
 
     final int state = ((sourceFlavorOrd - 1) << 1) | ((union.bitMatrix != null) ? 1 : 0);
     switch (state) {
@@ -380,11 +393,7 @@ public class CpcUnion {
           break;
         }
         walkTableUpdatingSketch(union.accumulator, source.pairTable);
-        // if the accumulator has graduated beyond sparse, switch union to a bitMatrix
-        if (union.accumulator.getFlavor().ordinal() > 1) {
-          union.bitMatrix = CpcUtil.bitMatrixOfSketch(union.accumulator);
-          union.accumulator = null;
-        }
+        switchToBitMatrixIfNeeded(union);
         break;
       }
       case 1 : { //B: Sparse, bitMatrix valid, accumulator == null
@@ -399,9 +408,6 @@ public class CpcUnion {
         break;
       }
       case 7 : { //D: Sliding, bitMatrix valid, accumulator == null
-        // SLIDING mode involves inverted logic, so we can't just walk the source sketch.
-        // Instead, we convert it to a bitMatrix that can be OR'ed into the destination.
-        final long[] sourceMatrix = CpcUtil.bitMatrixOfSketch(source);
         orMatrixIntoMatrix(union.bitMatrix, union.lgK, sourceMatrix, source.lgK);
         break;
       }
@@ -495,6 +501,7 @@ public class CpcUnion {
     if (union == null) {
       throw new SketchesStateException("union cannot be null");
     }
+    switchToBitMatrixIfNeeded(union);
     final CpcSketch accumulator = union.accumulator;
     if ( !((accumulator != null) ^ (union.bitMatrix != null)) ) {
       throw new SketchesStateException(

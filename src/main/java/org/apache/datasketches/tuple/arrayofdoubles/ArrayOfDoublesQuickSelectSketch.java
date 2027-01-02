@@ -107,6 +107,9 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
 
   abstract void incrementCount();
 
+  // Removes the key at the given index and decrements the count. Only valid for the key that was inserted last.
+  abstract void removeLastInserted(int index);
+
   abstract void setThetaLong(long thetaLong);
 
   abstract int insertKey(long key);
@@ -156,14 +159,23 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
   void merge(final long key, final double[] values) {
     setNotEmpty();
     if (key < thetaLong_) {
-      final int index = findOrInsertKey(key);
-      if (index < 0) {
-        incrementCount();
-        setValues(~index, values);
-      } else {
-        updateValues(index, values);
-      }
+      insertOrUpdate(key, values);
+    }
+  }
+
+  private void insertOrUpdate(final long key, final double[] values) {
+    final int index = findOrInsertKey(key);
+    if (index >= 0) {
+      updateValues(index, values);
+      return;
+    }
+    incrementCount();
+    setValues(~index, values);
+    try {
       rebuildIfNeeded();
+    } catch (final OutOfMemoryError e) { // undo, otherwise a retry would add the values again
+      removeLastInserted(~index);
+      throw e;
     }
   }
 
@@ -213,14 +225,7 @@ abstract class ArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesUpdatableSk
     }
     setNotEmpty();
     if ((key == 0) || (key >= thetaLong_)) { return; }
-    final int index = findOrInsertKey(key);
-    if (index < 0) {
-      incrementCount();
-      setValues(~index, values);
-    } else {
-      updateValues(index, values);
-    }
-    rebuildIfNeeded();
+    insertOrUpdate(key, values);
   }
 
   long getNewThetaLong() {

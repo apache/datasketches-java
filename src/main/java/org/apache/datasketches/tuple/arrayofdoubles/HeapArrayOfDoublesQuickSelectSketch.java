@@ -287,6 +287,13 @@ final class HeapArrayOfDoublesQuickSelectSketch extends ArrayOfDoublesQuickSelec
   }
 
   @Override
+  protected void removeLastInserted(final int index) {
+    keys_[index] = 0;
+    Arrays.fill(values_, index * numValues_, (index + 1) * numValues_, 0.0);
+    count_--;
+  }
+
+  @Override
   protected void setValues(final int index, final double[] values) {
     if (numValues_ == 1) {
       values_[index] = values[0];

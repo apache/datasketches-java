@@ -231,24 +231,23 @@ final class SingleCouponMap extends Map {
   }
 
   private void resize() {
-    final byte[] oldKeysArr = keysArr_;
-    final short[] oldCouponsArr = couponsArr_;
-    final byte[] oldStateArr = stateArr_;
-    final int oldTableEntries = tableEntries_;
-    tableEntries_ = nextPrime((int) (curCountEntries_ / COUPON_MAP_TARGET_FILL_FACTOR));
-    capacityEntries_ = (int)(tableEntries_ * COUPON_MAP_GROW_TRIGGER_FACTOR);
-    keysArr_ = new byte[tableEntries_ * keySizeBytes_];
-    couponsArr_ = new short[tableEntries_];
-    stateArr_ = new byte[(int) Math.ceil(tableEntries_ / 8.0)];
-    entrySizeBytes_ = updateEntrySizeBytes(tableEntries_, keySizeBytes_);
-    //move the data
-    for (int i = 0; i < oldTableEntries; i++) {
-      if (oldCouponsArr[i] != 0) {
+    //Fill a separate map first, so that this one is unchanged if an allocation fails.
+    final SingleCouponMap newMap =
+        getInstance((int) (curCountEntries_ / COUPON_MAP_TARGET_FILL_FACTOR), keySizeBytes_);
+    for (int i = 0; i < tableEntries_; i++) {
+      if (couponsArr_[i] != 0) {
         final byte[] key =
-            Arrays.copyOfRange(oldKeysArr, i * keySizeBytes_, i * keySizeBytes_ + keySizeBytes_);
-        insertEntry(key, oldCouponsArr[i], isBitSet(oldStateArr, i));
+            Arrays.copyOfRange(keysArr_, i * keySizeBytes_, i * keySizeBytes_ + keySizeBytes_);
+        newMap.insertEntry(key, couponsArr_[i], isBitSet(stateArr_, i));
       }
     }
+    //curCountEntries_ is unchanged
+    tableEntries_ = newMap.tableEntries_;
+    capacityEntries_ = newMap.capacityEntries_;
+    entrySizeBytes_ = newMap.entrySizeBytes_;
+    keysArr_ = newMap.keysArr_;
+    couponsArr_ = newMap.couponsArr_;
+    stateArr_ = newMap.stateArr_;
   }
 
   // for internal use during resize, so no resize check here
