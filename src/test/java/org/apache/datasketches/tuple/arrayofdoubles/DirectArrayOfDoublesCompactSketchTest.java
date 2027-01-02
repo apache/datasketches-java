@@ -130,4 +130,31 @@ public class DirectArrayOfDoublesCompactSketchTest {
     us.compact(MemorySegment.ofArray(new byte[39]));
   }
 
+  @Test
+  public void sameAsHeapSketch() {
+    for (final int n : new int[] {0, 1, 100, 10_000}) { //the last one is in estimation mode
+      final ArrayOfDoublesUpdatableSketch usA =
+          new ArrayOfDoublesUpdatableSketchBuilder().setNominalEntries(1024).setNumberOfValues(2).build();
+      final ArrayOfDoublesUpdatableSketch usB =
+          new ArrayOfDoublesUpdatableSketchBuilder().setNominalEntries(1024).setNumberOfValues(2).build();
+      for (int i = 0; i < n; i++) {
+        usA.update(i, new double[] {i, -i});
+        usB.update(i + (n / 2), new double[] {1, 2});
+      }
+      final ArrayOfDoublesCompactSketch heapA = usA.compact();
+      final ArrayOfDoublesCompactSketch directA = usA.compact(MemorySegment.ofArray(new byte[100_000]));
+      final ArrayOfDoublesCompactSketch directB = usB.compact(MemorySegment.ofArray(new byte[100_000]));
+      Assert.assertTrue(directA.hasMemorySegment());
+      if (n > 0) { Assert.assertEquals(directA.getKeys(), heapA.getKeys()); }
+      Assert.assertEquals(directA.getKeys().length, heapA.getRetainedEntries());
+      Assert.assertEquals(directA.compact().toByteArray(), heapA.toByteArray());
+
+      final ArrayOfDoublesAnotB heapOp = new ArrayOfDoublesSetOperationBuilder().setNumberOfValues(2).buildAnotB();
+      heapOp.update(heapA, usB.compact());
+      final ArrayOfDoublesAnotB directOp = new ArrayOfDoublesSetOperationBuilder().setNumberOfValues(2).buildAnotB();
+      directOp.update(directA, directB);
+      Assert.assertEquals(directOp.getResult().toByteArray(), heapOp.getResult().toByteArray());
+    }
+  }
+
 }

@@ -234,9 +234,7 @@ final class DirectArrayOfDoublesCompactSketch extends ArrayOfDoublesCompactSketc
     final int count = getRetainedEntries();
     final long[] keys = new long[count];
     if (count > 0) {
-      for (int i = 0; i < count; i++) {
-        MemorySegment.copy(seg_, JAVA_LONG_UNALIGNED, ENTRIES_START, keys, 0, count);
-      }
+      MemorySegment.copy(seg_, JAVA_LONG_UNALIGNED, ENTRIES_START, keys, 0, count);
     }
     return keys;
   }
