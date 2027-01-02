@@ -171,7 +171,6 @@ public enum Family {
 
   /**
    * Density Sketch, for estimating the density of multidimensional points with a kernel function.
-   * This ID is reserved for the C++ and Python Density Sketch, which has no Java implementation.
    * Its preamble is 3 ints (empty) or 6 ints, so 2 or 3 longs. Earlier C++ releases
    * serialized it with family ID 19, the ID of {@link #EBPPS}.
    */
